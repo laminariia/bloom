@@ -1,0 +1,213 @@
+import type { ActionId, Calibration, MovementId, ScenarioId } from "@/types";
+
+/**
+ * Параметры движений. ЗНАЧЕНИЯ ДОЛЖЕН УТВЕРДИТЬ СПЕЦИАЛИСТ ПО РЕАБИЛИТАЦИИ.
+ * Приложение их не меняет и нагрузку само не повышает.
+ * Амплитуда задаётся долей от индивидуальной калибровки, а не нормативом.
+ *
+ * Набор движений — стандартные движения руки после инсульта, которые камера видит спереди:
+ * отведение и сгибание плеча (пункты шкалы Фугль-Мейера), «рука ко рту» (функциональное
+ * сгибание локтя, как при еде и питье) и «рука к другому плечу» (дотягивание через среднюю
+ * линию тела). Какие из них делать человеку, решает специалист: выключите лишние через `enabled`.
+ */
+export interface ExerciseConfig {
+  id: MovementId;
+  title: string;
+  /** Короткая подсказка к фигурке: что делать по шагам. */
+  steps: string;
+  instruction: string;
+  /** Текст второго шага калибровки. */
+  calibrateMax: string;
+  /** Доля калиброванного диапазона, которую надо достичь (0..1). */
+  targetFraction: number;
+  /** Ниже этой доли рука считается вернувшейся в исходное положение. */
+  returnFraction: number;
+  /** Сколько удерживать целевое положение в обычных повторах, мс. */
+  holdMs: number;
+  /** Повторений в задании «повторы». */
+  repsPerTask: number;
+  /** Минимальная видимость точек MediaPipe (0..1). */
+  minVisibility: number;
+  /** Коэффициент сглаживания EMA (0..1, меньше — плавнее). */
+  smoothing: number;
+  /** Минимальный размах калибровки в единицах замера: меньше — калибровку повторить. */
+  minCalibrationRange: number;
+  /** Скачок замера за кадр, который считается выбросом распознавания. */
+  maxJump: number;
+  enabled: boolean;
+  approvedBySpecialist: boolean;
+}
+
+const BASE = {
+  targetFraction: 0.7,
+  returnFraction: 0.3,
+  holdMs: 600,
+  repsPerTask: 5,
+  minVisibility: 0.6,
+  smoothing: 0.35,
+  enabled: true,
+  approvedBySpecialist: false,
+} as const;
+
+export const EXERCISES: ExerciseConfig[] = [
+  {
+    ...BASE,
+    id: "abduction",
+    title: "Рука в сторону",
+    steps: "в сторону, задержать, вниз",
+    instruction: "Медленно отведите руку в сторону, задержите и опустите",
+    calibrateMax: "Отведите руку в сторону настолько, насколько удобно и не больно. Задержите на 3 секунды.",
+    minCalibrationRange: 12, // градусы
+    maxJump: 45,
+  },
+  {
+    ...BASE,
+    id: "flexion",
+    title: "Рука вперёд",
+    steps: "вперёд перед собой, задержать, вниз",
+    instruction: "Медленно поднимите прямую руку вперёд перед собой, задержите и опустите",
+    calibrateMax: "Поднимите руку вперёд перед собой настолько, насколько удобно и не больно. Задержите на 3 секунды.",
+    minCalibrationRange: 0.35, // ширины плеч
+    maxJump: 0.8,
+  },
+  {
+    ...BASE,
+    id: "handToMouth",
+    title: "Рука ко рту",
+    steps: "согнуть локоть, кисть ко рту, вниз",
+    instruction: "Согните руку и поднесите кисть ко рту, как будто пьёте из чашки. Задержите и опустите",
+    calibrateMax: "Поднесите кисть ко рту так близко, как удобно и не больно. Задержите на 3 секунды.",
+    minCalibrationRange: 0.4,
+    maxJump: 0.8,
+  },
+  {
+    ...BASE,
+    id: "crossReach",
+    title: "К другому плечу",
+    steps: "через грудь к другому плечу, задержать, вниз",
+    instruction: "Дотянитесь кистью до другого плеча через грудь, задержите и опустите",
+    calibrateMax: "Дотянитесь кистью к другому плечу настолько, насколько удобно и не больно. Задержите на 3 секунды.",
+    minCalibrationRange: 0.3,
+    maxJump: 0.8,
+  },
+];
+
+export const exerciseById = (id: MovementId) => EXERCISES.find((e) => e.id === id)!;
+
+/**
+ * Как выполнить движение: reps — несколько повторов; hold — долгое удержание;
+ * zone — удержать руку в «окошке», не ниже и не выше (точность).
+ */
+export type ChallengeKind = "reps" | "hold" | "zone";
+
+/**
+ * Бытовое действие — одно движение из программы, показанное как настоящее дело:
+ * лейка, стакан, яблоко на ветке. Движение всегда то же, что в жизни (поднести стакан ко рту —
+ * это и есть «рука ко рту»), меняется только предмет. Числа утверждает специалист.
+ */
+export interface ActionConfig {
+  id: ActionId;
+  movement: MovementId;
+  /** Что сделать, повелительно. */
+  title: string;
+  /** Как это выглядит в жизни, одной фразой. */
+  story: string;
+  kind: ChallengeKind;
+  /** Подсказка во время удержания цели. */
+  holdCue: string;
+  reward: number;
+  /** Бонус за ровную серию: ни одного сорванного удержания. */
+  bonus: number;
+  /** Переопределения параметров движения для этого действия. */
+  lo?: number;
+  hi?: number;
+  holdMs?: number;
+  reps?: number;
+  /** Цель на уровне плеча (рука вытянута вперёд), а не доля личного диапазона. */
+  atShoulder?: boolean;
+}
+
+export const ACTIONS: ActionConfig[] = [
+  {
+    id: "drink", movement: "handToMouth", title: "Попейте воды", kind: "hold",
+    story: "Поднесите стакан ко рту и сделайте глоток", holdCue: "Глоток…",
+    reward: 4, bonus: 2, holdMs: 1500, reps: 4,
+  },
+  {
+    id: "water", movement: "abduction", title: "Полейте грядку", kind: "hold",
+    story: "Отведите руку с лейкой в сторону, над грядкой, и держите, пока льётся вода", holdCue: "Льётся вода…",
+    reward: 5, bonus: 2, holdMs: 3000, reps: 3,
+  },
+  {
+    id: "apple", movement: "flexion", title: "Сорвите яблоки", kind: "zone",
+    story: "Вытяните руку вперёд до яблока на уровне плеча и задержите", holdCue: "Срываем…",
+    reward: 6, bonus: 2, holdMs: 1500, reps: 4, atShoulder: true,
+  },
+  {
+    id: "leaf", movement: "crossReach", title: "Смахните листья", kind: "reps",
+    story: "На другое плечо упал листок — дотянитесь и смахните его", holdCue: "Смахиваем…",
+    reward: 4, bonus: 2,
+  },
+  {
+    id: "belt", movement: "crossReach", title: "Пристегните ремень", kind: "hold",
+    story: "Протяните ремень через грудь к пряжке и держите, пока не щёлкнет", holdCue: "Щёлк…",
+    reward: 4, bonus: 2, holdMs: 1500, reps: 3,
+  },
+];
+
+export const actionById = (id: ActionId) => ACTIONS.find((a) => a.id === id)!;
+
+/** Названия заданий из прошлых версий: история занятий их ещё хранит. */
+const LEGACY: Record<string, string> = { plant: "Посади семечко", harvest: "Собери урожай", water: "Полей цветок" };
+export const taskTitle = (id: string) => ACTIONS.find((a) => a.id === id)?.title ?? LEGACY[id] ?? id;
+
+/**
+ * Сценарий — комплексная разминка: несколько разных движений подряд, связанных одной историей.
+ * Шаги с выключенными движениями пропускаются. В конце сценария на свободной грядке
+ * появляется семечко.
+ */
+export interface ScenarioConfig {
+  id: ScenarioId;
+  title: string;
+  story: string;
+  steps: ActionId[];
+}
+
+export const SCENARIOS: ScenarioConfig[] = [
+  { id: "morning", title: "Утро в саду", story: "Полная разминка: попить воды, полить грядку, собрать яблоки, смахнуть листья", steps: ["drink", "water", "apple", "leaf"] },
+  { id: "trip", title: "Едем на дачу", story: "Пристегнуться в машине, попить в дороге, а на месте — сорвать яблоки", steps: ["belt", "drink", "apple"] },
+  { id: "short", title: "Короткая разминка", story: "Когда мало сил: попить воды и полить грядку", steps: ["drink", "water"] },
+];
+
+/** Шаги сценария, которые разрешены программой (включённые движения). */
+export const scenarioSteps = (s: ScenarioConfig) => s.steps.filter((a) => exerciseById(actionById(a).movement).enabled);
+
+/** Итоговое правило задания: движение + действие. */
+export interface TaskRule {
+  /** Нижняя граница цели, доля диапазона. */
+  lo: number;
+  /** Верхняя граница цели (для «окошка»), иначе Infinity. */
+  hi: number;
+  holdMs: number;
+  reps: number;
+  returnFraction: number;
+  /** Где рисовать цель, доля диапазона. По умолчанию — нижняя граница или середина окошка. */
+  goal?: number;
+}
+
+export function taskRule(ex: ExerciseConfig, g: ActionConfig, cal?: Calibration | null): TaskRule {
+  const rule: TaskRule = {
+    lo: g.lo ?? ex.targetFraction,
+    hi: g.hi ?? Infinity,
+    holdMs: g.holdMs ?? ex.holdMs,
+    reps: g.reps ?? ex.repsPerTask,
+    returnFraction: ex.returnFraction,
+  };
+  if (g.atShoulder && cal && cal.max > cal.rest) {
+    // Подъём вперёд: 0 — кисть на высоте плеча. Цель — чуть ниже плеча, но не выше 85% личного
+    // максимума: камера смотрит спереди, и вытянутая к ней рука видна ниже, чем есть.
+    const f = Math.min(0.85, Math.max(0.4, (-0.15 - cal.rest) / (cal.max - cal.rest)));
+    return { ...rule, goal: f, lo: Math.max(ex.returnFraction + 0.05, f - 0.12), hi: f + 0.35 };
+  }
+  return rule;
+}

@@ -1,0 +1,168 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: var(--font-golos), system-ui, sans-serif;
+
+  --color-aida: #e6efe2;
+  --color-aida-hole: #c5d6c3;
+  --color-linen: #f7faf4;
+  --color-ink: #1d3a2a;
+  --color-ink-soft: #46604f;
+  --color-leaf: #2f6b34;
+  --color-leaf-deep: #23542a;
+  --color-leaf-soft: #d6e8cc;
+  --color-rose: #b83a5e;
+  --color-rose-soft: #f6dde4;
+  --color-sun: #e9a93a;
+  --color-sun-soft: #fbedc9;
+  --color-water: #2f6fb3;
+  --color-water-soft: #dbe9f7;
+  --color-bark: #6e4a2f;
+
+  --radius-panel: 1.5rem;
+  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+html {
+  background: var(--color-aida);
+  color: var(--color-ink);
+  -webkit-tap-highlight-color: transparent;
+}
+
+body {
+  font-family: var(--font-sans);
+  font-size: 1.125rem;
+  line-height: 1.5;
+}
+
+::selection {
+  background: var(--color-sun-soft);
+  color: var(--color-ink);
+}
+
+:focus-visible {
+  outline: 3px solid var(--color-sun);
+  outline-offset: 3px;
+  border-radius: 0.75rem;
+}
+
+* {
+  scrollbar-color: var(--color-aida-hole) transparent;
+}
+
+/* В слое components, чтобы утилиты Tailwind (px-4, text-lg, min-h-*) могли их уточнять. */
+@layer components {
+/* Канва аида: сетка дырочек в шаге клетки. */
+.aida {
+  background-color: var(--color-aida);
+  background-image: radial-gradient(circle, var(--color-aida-hole) 1.1px, transparent 1.6px); /* taste-skill-ignore: дырочки канвы — фактура мира */
+  background-size: 14px 14px;
+}
+
+/* Лён панелей с краем из «строчки вперёд иголку». */
+.linen {
+  background: var(--color-linen);
+  border-radius: var(--radius-panel);
+  position: relative;
+}
+.linen::after {
+  content: "";
+  position: absolute;
+  inset: 7px;
+  border: 2px dashed rgb(70 96 79 / 0.22);
+  border-radius: calc(var(--radius-panel) - 6px);
+  pointer-events: none;
+}
+
+/* Основная кнопка: крупная, со строчкой по краю. */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.75rem;
+  min-height: 4rem;
+  padding: 0 2rem;
+  border-radius: 1.25rem;
+  font-weight: 650;
+  font-size: 1.25rem;
+  position: relative;
+  transition: transform 160ms var(--ease-out-expo), background-color 160ms;
+  touch-action: manipulation;
+  user-select: none;
+}
+.btn::after {
+  content: "";
+  position: absolute;
+  inset: 5px;
+  border: 2px dashed currentColor;
+  opacity: 0.35;
+  border-radius: 0.9rem;
+  pointer-events: none;
+}
+.btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+.btn:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+.btn-primary {
+  background: var(--color-leaf);
+  color: #fff;
+}
+.btn-primary:hover:not(:disabled) {
+  background: var(--color-leaf-deep);
+}
+.btn-quiet {
+  background: var(--color-linen);
+  color: var(--color-ink);
+}
+.btn-quiet:hover:not(:disabled) {
+  background: #fff;
+}
+.btn-stop {
+  background: var(--color-rose-soft);
+  color: #7d1f3c;
+}
+.btn-stop:hover:not(:disabled) {
+  background: #f1cbd6;
+}
+}
+
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Стежок за стежком. */
+.stitch-sew {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: stitch-in 420ms var(--ease-out-expo) both;
+}
+@keyframes stitch-in {
+  from {
+    opacity: 0;
+    transform: scale(0.2) rotate(-35deg);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* Изменившаяся грядка светится, пока её не заметят. */
+.plot-glow {
+  animation: glow 1.8s ease-in-out infinite;
+}
+@keyframes glow {
+  50% {
+    stroke-opacity: 0.35;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .stitch-sew,
+  .plot-glow {
+    animation: none;
+  }
+}
