@@ -7,7 +7,7 @@ import { drawOverlay, type Overlay, type OverlayAnim } from "@/lib/arOverlay";
 export type Tracking = "ok" | "lost" | "idle";
 
 interface Props {
-  setVideo?: (el: HTMLVideoElement | null) => void;
+  setVideo?: (el: HTMLVideoElement | null) => (() => void) | undefined;
   landmarksRef: RefObject<Landmark[] | null>;
   arm: Arm;
   tracking: Tracking;
@@ -90,7 +90,7 @@ export function CameraView({ setVideo, landmarksRef, arm, tracking, hint, overla
       <div className="absolute inset-0 -scale-x-100">
         {!synthetic && (
           <video
-            ref={(el) => { video.current = el; setVideo?.(el); }}
+            ref={(el) => { video.current = el; return setVideo?.(el); }}
             className="size-full object-cover"
             playsInline
             muted

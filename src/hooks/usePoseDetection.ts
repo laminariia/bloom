@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, useState, type RefObject } from "react";
+import { useEffect, useRef, useState } from "react";
 import { getPoseLandmarker } from "@/services/poseDetection";
 import type { Landmark } from "@/services/movementAnalyzer";
 
@@ -24,7 +24,7 @@ export interface PoseFrame {
  * Состояние React не обновляется на каждый кадр: это делает потребитель.
  */
 export function usePoseDetection(
-  videoRef: RefObject<HTMLVideoElement | null>,
+  video: () => HTMLVideoElement | null,
   enabled: boolean,
   onFrame: (f: PoseFrame) => void,
 ) {
@@ -45,8 +45,8 @@ export function usePoseDetection(
         setStatus("ready");
         const loop = () => {
           if (!alive) return;
-          const v = videoRef.current;
-          if (v && v.readyState >= 2 && v.videoWidth > 0 && v.currentTime !== lastTime) {
+          const v = video();
+          if (v && v.currentTime !== lastTime) {
             lastTime = v.currentTime;
             const t = performance.now();
             try {
@@ -65,7 +65,7 @@ export function usePoseDetection(
       alive = false;
       cancelAnimationFrame(raf);
     };
-  }, [enabled, videoRef]);
+  }, [enabled, video]);
 
   return status;
 }

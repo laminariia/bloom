@@ -8,8 +8,7 @@ import {
   EXERCISES, SCENARIOS, actionById, exerciseById, scenarioSteps, taskRule, type ScenarioConfig,
 } from "@/config/exercises";
 import { useGarden } from "@/hooks/useGarden";
-import { useCamera } from "@/hooks/useCamera";
-import { usePoseDetection, type PoseFrame, type Register } from "@/hooks/usePoseDetection";
+import type { PoseFrame, Register } from "@/hooks/usePoseDetection";
 import { useExercise } from "@/hooks/useExercise";
 import { measure, syntheticPose, testCalibration, type Frame, type Landmark, type Quality } from "@/services/movementAnalyzer";
 import { completeScenario, completeTask, type RewardEvent } from "@/services/rewardService";
@@ -25,7 +24,7 @@ import { SafetyButton } from "@/components/SafetyButton";
 import { PositionCheck } from "@/components/PositionCheck";
 import { Calibration } from "@/components/Calibration";
 import { ArmMeter, RepChecks } from "@/components/RepProgress";
-import { HandCursor } from "@/components/HandCursor";
+import { useHandsControl, useHandsFree } from "@/components/HandsFree";
 
 /** Камера — первой: дальше всё можно делать поднятой рукой, не подходя к экрану. */
 type Step = "camera" | "arm" | "position" | "choose" | "calibrate" | "play";
@@ -48,7 +47,8 @@ const APPROVED = EXERCISES.filter((e) => e.enabled).every((e) => e.approvedBySpe
 export default function SessionPage() {
   const router = useRouter();
   const garden = useGarden();
-  const cam = useCamera();
+  const hands = useHandsFree();
+  const cam = hands.cam;
   const [test, setTest] = useState(false);
   const [step, setStep] = useState<Step>("camera");
   const [armPick, setArmPick] = useState<Arm | null>(null);
@@ -95,7 +95,6 @@ export default function SessionPage() {
 
   /* Маршрутизация кадров: один поток позы, потребитель зависит от шага. */
   const landmarksRef = useRef<Landmark[] | null>(null);
-  const aspectRef = useRef(4 / 3);
   const consumer = useRef<((f: PoseFrame) => void) | null>(null);
   const register = useCallback<Register>((fn) => {
     consumer.current = fn;
@@ -105,12 +104,13 @@ export default function SessionPage() {
   useEffect(() => { ctx.current = { arm, movement, test: testAmount }; });
   const dispatch = useCallback((f: PoseFrame) => {
     landmarksRef.current = f.landmarks;
-    aspectRef.current = f.aspect;
     const c = ctx.current;
     setQuality(measure(c.movement, f.landmarks, c.arm, f.aspect, exerciseById(c.movement).minVisibility).quality);
     consumer.current?.(f);
   }, []);
-  const poseStatus = usePoseDetection(cam.videoRef, cam.status === "active" && !test, dispatch);
+  const poseStatus = hands.poseStatus;
+  const { listen, release } = hands;
+  useEffect(() => { if (!test) return listen(dispatch); }, [test, listen, dispatch]);
 
   useEffect(() => {
     if (!test || step === "arm") return;
@@ -175,7 +175,7 @@ export default function SessionPage() {
   });
 
   const finish = useCallback(() => {
-    cam.stop();
+    release(); // на ноутбуке камера остаётся: в саду тоже можно управлять рукой
     const s = session.current;
     if (s.reps > 0 || s.tasks.length) {
       setState((g) => ({
@@ -190,7 +190,7 @@ export default function SessionPage() {
       }));
     }
     router.push("/");
-  }, [cam, arm, test, router, scenario.id]);
+  }, [release, arm, test, router, scenario.id]);
 
   const play = () => {
     ex.resetReps();
@@ -246,11 +246,11 @@ export default function SessionPage() {
   const handsFree =
     !test && cam.status === "active" && poseStatus === "ready" &&
     (step === "arm" || step === "choose" || (step === "play" && (!!reward || ex.paused)));
-  const miniCam = !test && (step === "arm" || step === "choose") && (
-    <HandsFreeBar>
-      <CameraView setVideo={cam.setVideo} landmarksRef={landmarksRef} arm={arm} tracking={tracking} plain className="aspect-[4/3] w-36 shrink-0 sm:w-48" />
-    </HandsFreeBar>
-  );
+  useHandsControl({
+    cursor: handsFree,
+    screen: `${step}-${idx}-${reward ? "reward" : ""}-${ex.paused}`,
+    mirror: !(showCamera && !test),
+  });
   const reps = ex.frame?.reps ?? 0;
 
   const cameraBox = (
@@ -297,7 +297,6 @@ export default function SessionPage() {
           >
             {step === "arm" && (
               <section className="mx-auto grid min-h-[calc(100dvh-9rem)] max-w-3xl content-center pb-10">
-                {miniCam}
                 <h2 className="text-3xl font-bold sm:text-4xl">Какой рукой будем заниматься?</h2>
                 <p className="mt-2 text-xl text-ink-soft">Выберите руку, которую тренируете.</p>
                 <div className="mt-6 grid gap-4 sm:grid-cols-2">
@@ -421,7 +420,6 @@ export default function SessionPage() {
 
             {step === "choose" && (
               <section>
-                {miniCam}
                 <h2 className="text-3xl font-bold sm:text-4xl">Какую разминку сделаем?</h2>
                 <p className="mt-2 text-xl text-ink-soft">
                   Каждая разминка — несколько разных движений подряд, как обычные дела: попить воды, полить грядку, сорвать яблоко.
@@ -478,25 +476,6 @@ export default function SessionPage() {
           onFinish={finish}
         />
       )}
-      <HandCursor
-        enabled={handsFree}
-        screen={`${step}-${idx}-${reward ? "reward" : ""}-${ex.paused}`}
-        landmarksRef={landmarksRef}
-        aspectRef={aspectRef}
-      />
-    </div>
-  );
-}
-
-/** Маленькое зеркало над выбором: видно себя и подсказку, как нажимать рукой. */
-function HandsFreeBar({ children }: { children: React.ReactNode }) {
-  return (
-    <div className="mb-6 flex items-center gap-4 rounded-[1.25rem] bg-linen p-3 pr-5">
-      {children}
-      <p className="text-lg leading-snug">
-        <b>Можно не подходить к экрану.</b> Поднимите руку — появится кружок. Наведите его на кнопку и подержите:
-        она нажмётся сама.
-      </p>
     </div>
   );
 }

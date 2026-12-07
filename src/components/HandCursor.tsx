@@ -39,6 +39,8 @@ interface Props {
   screen: string;
   landmarksRef: RefObject<Landmark[] | null>;
   aspectRef: RefObject<number>;
+  /** В меню без подсказок «как начать»: человек может сидеть с мышкой. Показываем, только когда рука поднята. */
+  quiet?: boolean;
 }
 
 /**
@@ -46,7 +48,7 @@ interface Props {
  * Человек сидит в метре от камеры и не подходит к ноутбуку. Видео никуда не уходит — работают
  * те же точки позы, что и в упражнениях.
  */
-export function HandCursor({ enabled, screen, landmarksRef, aspectRef }: Props) {
+export function HandCursor({ enabled, screen, landmarksRef, aspectRef, quiet }: Props) {
   const dot = useRef<HTMLDivElement>(null);
   const arc = useRef<SVGCircleElement>(null);
   const [status, setStatus] = useState<Status>("off");
@@ -132,7 +134,7 @@ export function HandCursor({ enabled, screen, landmarksRef, aspectRef }: Props) 
         </svg>
         <Hand className="absolute left-1/2 top-1/2 size-8 -translate-x-1/2 -translate-y-1/2 text-leaf-deep" strokeWidth={2.4} />
       </div>
-      {status !== "off" && (
+      {status !== "off" && (!quiet || status === "lower" || status === "pointing") && (
         <p className="absolute bottom-4 left-1/2 flex w-max max-w-[calc(100vw-2rem)] -translate-x-1/2 items-center gap-3 rounded-full bg-ink px-5 py-3 text-lg font-semibold text-white shadow-lg">
           <Hand className="size-6 shrink-0" aria-hidden />
           {TEXT[status]}
