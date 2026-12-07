@@ -40,6 +40,12 @@ body {
   color: var(--color-ink);
 }
 
+/* Кнопка под кружком управления рукой (HandCursor). */
+[data-air-hover] {
+  outline: 5px solid var(--color-sun);
+  outline-offset: 4px;
+}
+
 :focus-visible {
   outline: 3px solid var(--color-sun);
   outline-offset: 3px;

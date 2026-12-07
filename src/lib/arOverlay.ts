@@ -18,8 +18,6 @@ export interface OverlayAnim {
   reps: number;
   at: number;
   tgt?: { x: number; y: number; action: ActionId };
-  /** Поза в покое: от неё строится цель, пока рука в движении. */
-  body?: Landmark[];
 }
 
 type Pt = { x: number; y: number };
@@ -161,12 +159,10 @@ export function drawOverlay(
   const f = ov.frame;
   /*
    * Когда рука идёт вперёд, она закрывает плечо, и распознавание сдвигает и сужает плечи:
-   * цель «плыла» и уменьшалась. Поэтому место и размер цели берём из позы в покое
-   * и обновляем их, только пока рука опущена.
+   * цель «плыла» и уменьшалась. Поэтому место и размер цели берём из той же позы покоя,
+   * от которой анализатор считает движение, — цель и засчитывание всегда совпадают.
    */
-  const atRest = !!f && f.phase !== "lost" && f.phase !== "paused" && f.progress <= ov.rule.returnFraction;
-  if (atRest || !anim.body) anim.body = lms;
-  const body = anim.body;
+  const body = f?.ref ?? lms;
   if (!body[sI] || !body[oI]) return;
   const S = toPx(body[sI]), O = toPx(body[oI]);
   const W = Math.hypot(S.x - O.x, S.y - O.y);

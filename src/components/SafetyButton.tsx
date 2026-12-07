@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { HeartPulse } from "lucide-react";
+import { HeartPulse, Phone } from "lucide-react";
 
 /** Всегда доступная кнопка: при боли или плохом самочувствии занятие прекращается. */
 export function SafetyButton({ onOpen, onStop }: { onOpen?: () => void; onStop: () => void }) {
@@ -28,6 +28,15 @@ export function SafetyButton({ onOpen, onStop }: { onOpen?: () => void; onStop: 
             <p className="mt-4 rounded-2xl bg-rose-soft p-4 text-lg leading-relaxed text-[#7d1f3c]">
               Внезапная слабость, онемение, нарушение речи или зрения — звоните <b>103</b> или <b>112</b>.
             </p>
+            {/* На телефоне — сразу звонок одним нажатием. */}
+            <div className="mt-4 hidden gap-3 pointer-coarse:grid">
+              <a href="tel:103" className="btn btn-stop px-4">
+                <Phone className="size-6" aria-hidden /> Позвонить 103
+              </a>
+              <a href="tel:112" className="btn btn-stop px-4">
+                <Phone className="size-6" aria-hidden /> Позвонить 112
+              </a>
+            </div>
             <button ref={stopRef} className="btn btn-primary mt-7 w-full" onClick={onStop}>
               Завершить занятие
             </button>

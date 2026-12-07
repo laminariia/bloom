@@ -37,6 +37,8 @@ export type Phase = "paused" | "lost" | "rest" | "raising" | "holding" | "over" 
 export interface Measure {
   value: number | null;
   quality: Quality;
+  /** Кисть относительно плеча в ширинах плеч: x — наружу от тела, y — вниз. Есть у движений, где важна кисть. */
+  hand?: { x: number; y: number };
 }
 
 const sideIdx = (arm: Arm) =>
@@ -73,6 +75,9 @@ const dot = (a: { x: number; y: number }, b: { x: number; y: number }) => a.x * 
 
 /**
  * Замер движения. Чем больше значение, тем дальше рука от покоя.
+ * ref — поза, из которой брать плечи (обычно поза в покое). Когда рука идёт вперёд или через грудь,
+ * она закрывает плечо, корпус поворачивается, и живые точки плеч «плывут» — замер от них врёт.
+ * Кисть, локоть и рот всегда берутся из живого кадра lms.
  * - abduction: угол отведения плеча, градусы (0 — вдоль тела, 90 — горизонтально в сторону);
  * - flexion: высота кисти относительно плеча в ширинах плеч (−1.5 — внизу, 0 — на уровне плеча);
  * - handToMouth: минус расстояние кисть–рот в ширинах плеч;
@@ -84,8 +89,9 @@ export function measure(
   arm: Arm,
   aspect: number,
   min: number,
+  ref?: Landmark[] | null,
 ): Measure {
-  const t = torso(lms, arm, aspect, min);
+  const t = torso(ref ?? lms, arm, aspect, min);
   if (t.q !== "ok" || !lms || !("W" in t)) return { value: null, quality: t.q };
   const { e, w } = sideIdx(arm);
   const W = t.W!;
@@ -104,24 +110,23 @@ export function measure(
   if (!seen(wr, min)) return { value: null, quality: "arm-hidden" };
   if (![t.sA!, t.sB!, wr].every(inFrame)) return { value: null, quality: "out-of-frame" };
   const u = t.vec!(wr);
+  const hand = { x: dot(u, t.o!) / W, y: dot(u, t.d!) / W };
 
   if (movement === "flexion") {
-    const h = -dot(u, t.d!) / W;
-    const lateral = dot(u, t.o!) / W;
     // Рука уходит в сторону (отведение), а не вперёд: не засчитываем и подсказываем.
-    if (lateral > 0.8 && h > -1.2) return { value: null, quality: "wrong-plane" };
-    return { value: h, quality: "ok" };
+    if (hand.x > 0.8 && hand.y < 1.2) return { value: null, quality: "wrong-plane" };
+    return { value: -hand.y, quality: "ok", hand };
   }
 
   if (movement === "handToMouth") {
     const mL = lms[LM.mouthLeft], mR = lms[LM.mouthRight];
     if (!seen(mL, min) || !seen(mR, min)) return { value: null, quality: "face-hidden" };
     const m = t.vec!({ x: (mL.x + mR.x) / 2, y: (mL.y + mR.y) / 2 });
-    return { value: -Math.hypot(u.x - m.x, u.y - m.y) / W, quality: "ok" };
+    return { value: -Math.hypot(u.x - m.x, u.y - m.y) / W, quality: "ok", hand };
   }
 
   // crossReach
-  return { value: -dot(u, t.o!) / W, quality: "ok" };
+  return { value: -hand.x, quality: "ok", hand };
 }
 
 /**
@@ -147,7 +152,7 @@ export function targetPoint(
     const a = (value * Math.PI) / 180;
     u = at(1.2 * W * Math.sin(a), 1.2 * W * Math.cos(a)); // кисть примерно в 1,2 ширины плеч от плеча
   } else if (movement === "flexion") {
-    u = at(0.1 * W, -value * W); // перед плечом, на нужной высоте
+    u = at(0, -value * W); // прямо перед плечом, на нужной высоте: туда в кадре приходит вытянутая вперёд кисть
   } else if (movement === "handToMouth") {
     const mL = lms![LM.mouthLeft], mR = lms![LM.mouthRight];
     if (!mL || !mR) return null;
@@ -180,18 +185,22 @@ export interface Frame {
   counted: boolean;
   /** Двигается здоровая рука, а поражённая в покое. */
   otherArmActive: boolean;
+  /** Поза в покое, от плеч которой идёт замер (и рисуется цель). */
+  ref?: Landmark[] | null;
 }
 
-/**
- * Конечный автомат повторений: покой → подъём → удержание в цели → засчитано → возврат в покой.
- * Цель — от rule.lo до rule.hi доли диапазона («окошко» сверху ограничено, обычная цель — нет).
- * Следующее повторение возможно только после возврата в покой, поэтому одно движение
- * не засчитывается дважды. Потеря трекинга или выход из цели сбрасывает удержание;
- * такой срыв прерывает ровную серию, но ничего не отнимает.
- */
 /** Сколько рука может «выскочить» из цели, не обрывая удержание. */
 const HOLD_GRACE_MS = 300;
 
+/**
+ * Конечный автомат повторений: покой → подъём → удержание в цели → засчитано → возврат в покой.
+ * Цель — от rule.lo до rule.hi доли диапазона («окошко» сверху ограничено, обычная цель — нет),
+ * и, если задано rule.box, кисть в нужном месте относительно плеча.
+ * Следующее повторение возможно только после возврата в покой, поэтому одно движение
+ * не засчитывается дважды. Потеря трекинга или выход из цели сбрасывает удержание;
+ * такой срыв прерывает ровную серию, но ничего не отнимает.
+ * Плечи для замера берутся из позы в покое (ref) и обновляются, пока рука опущена.
+ */
 export class MovementAnalyzer {
   private ema: number | null = null;
   private armed = false;
@@ -200,6 +209,7 @@ export class MovementAnalyzer {
   private broken = false;
   private outliers = 0;
   private paused = false;
+  private ref: Landmark[] | null = null;
   reps = 0;
   streak = 0;
   clean = true;
@@ -223,7 +233,7 @@ export class MovementAnalyzer {
   private frame(p: Partial<Frame>): Frame {
     return {
       quality: "ok", phase: "rest", value: this.ema, progress: 0, hold: 0, reps: this.reps,
-      streak: this.streak, clean: this.clean, counted: false, otherArmActive: false, ...p,
+      streak: this.streak, clean: this.clean, counted: false, otherArmActive: false, ref: this.ref, ...p,
     };
   }
 
@@ -240,7 +250,17 @@ export class MovementAnalyzer {
 
   update(lms: Landmark[] | null | undefined, t: number, aspect: number): Frame {
     if (this.paused) return this.frame({ phase: "paused" });
-    const m = measure(this.cal.movement, lms, this.cal.arm, aspect, this.cfg.minVisibility);
+    const min = this.cfg.minVisibility;
+    // Человек сдвинулся (пересел, наклонился) — старая поза покоя больше не годится.
+    if (this.ref && lms && seen(lms[LM.leftShoulder], min) && seen(lms[LM.rightShoulder], min)) {
+      const a = this.ref, mid = (l: Landmark[]) => ({
+        x: ((l[LM.leftShoulder].x + l[LM.rightShoulder].x) / 2) * aspect, y: (l[LM.leftShoulder].y + l[LM.rightShoulder].y) / 2,
+      });
+      const W = Math.hypot((a[LM.leftShoulder].x - a[LM.rightShoulder].x) * aspect, a[LM.leftShoulder].y - a[LM.rightShoulder].y);
+      const p = mid(lms), q = mid(a);
+      if (Math.hypot(p.x - q.x, p.y - q.y) > 0.6 * W) this.ref = null;
+    }
+    const m = measure(this.cal.movement, lms, this.cal.arm, aspect, min, this.ref);
 
     if (m.quality !== "ok" || m.value === null) {
       this.breakHold();
@@ -258,8 +278,11 @@ export class MovementAnalyzer {
     this.outliers = 0;
     this.ema = this.ema === null ? m.value : this.ema + this.cfg.smoothing * (m.value - this.ema);
 
-    const { lo, hi, holdMs, returnFraction } = this.rule;
+    const { lo, hi, holdMs, returnFraction, box } = this.rule;
     const progress = this.progressOf(this.ema);
+    if (progress <= returnFraction && seen(lms![LM.leftShoulder], min) && seen(lms![LM.rightShoulder], min)) this.ref = lms!;
+    const inside = (v: number, r?: [number, number]) => !r || (v >= r[0] && v <= r[1]);
+    const inBox = !box || !m.hand || (inside(m.hand.x, box.x) && inside(m.hand.y, box.y));
     const other = measure(this.cal.movement, lms, this.cal.arm === "left" ? "right" : "left", aspect, this.cfg.minVisibility);
     const otherArmActive =
       progress < returnFraction && other.value !== null && this.progressOf(other.value) > Math.max(0.6, lo);
@@ -269,7 +292,7 @@ export class MovementAnalyzer {
     let phase: Phase;
     let hold = 0;
     let counted = false;
-    if (this.armed && progress >= lo && progress <= hi) {
+    if (this.armed && progress >= lo && progress <= hi && inBox) {
       this.lastIn = t;
       this.holdStart ??= t;
       hold = Math.min(1, (t - this.holdStart) / holdMs);

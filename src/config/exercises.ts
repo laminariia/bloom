@@ -41,7 +41,7 @@ export interface ExerciseConfig {
 const BASE = {
   targetFraction: 0.7,
   returnFraction: 0.3,
-  holdMs: 600,
+  holdMs: 500,
   repsPerTask: 5,
   minVisibility: 0.6,
   smoothing: 0.35,
@@ -88,7 +88,8 @@ export const EXERCISES: ExerciseConfig[] = [
     instruction: "Дотянитесь кистью до другого плеча через грудь, задержите и опустите",
     calibrateMax: "Дотянитесь кистью к другому плечу настолько, насколько удобно и не больно. Задержите на 3 секунды.",
     minCalibrationRange: 0.3,
-    maxJump: 0.8,
+    maxJump: 1.5,
+    smoothing: 0.6,
   },
 ];
 
@@ -125,33 +126,38 @@ export interface ActionConfig {
   reps?: number;
   /** Цель на уровне плеча (рука вытянута вперёд), а не доля личного диапазона. */
   atShoulder?: boolean;
+  /** Где должна быть кисть относительно плеча, см. TaskRule.box. */
+  box?: TaskRule["box"];
 }
 
 export const ACTIONS: ActionConfig[] = [
   {
     id: "drink", movement: "handToMouth", title: "Попейте воды", kind: "hold",
     story: "Поднесите стакан ко рту и сделайте глоток", holdCue: "Глоток…",
-    reward: 4, bonus: 2, holdMs: 1500, reps: 4,
+    reward: 4, bonus: 2, holdMs: 1000, reps: 4,
   },
   {
     id: "water", movement: "abduction", title: "Полейте грядку", kind: "hold",
     story: "Отведите руку с лейкой в сторону, над грядкой, и держите, пока льётся вода", holdCue: "Льётся вода…",
-    reward: 5, bonus: 2, holdMs: 3000, reps: 3,
+    reward: 5, bonus: 2, holdMs: 1500, reps: 3,
   },
   {
     id: "apple", movement: "flexion", title: "Сорвите яблоки", kind: "zone",
     story: "Вытяните руку вперёд до яблока на уровне плеча и задержите", holdCue: "Срываем…",
-    reward: 6, bonus: 2, holdMs: 1500, reps: 4, atShoulder: true,
+    reward: 6, bonus: 2, holdMs: 800, reps: 4, atShoulder: true,
+    // Кисть перед своим плечом, а не перед грудью или в стороне.
+    box: { x: [-0.75, 0.75] },
   },
   {
     id: "leaf", movement: "crossReach", title: "Смахните листья", kind: "reps",
-    story: "На другое плечо упал листок — дотянитесь и смахните его", holdCue: "Смахиваем…",
-    reward: 4, bonus: 2,
+    story: "На другое плечо упал листок — коснитесь его рукой, и он слетит", holdCue: "Смахиваем…",
+    // Смахнуть — это касание, а не удержание; кисть на высоте листка, а не у живота.
+    reward: 4, bonus: 2, holdMs: 100, box: { y: [-0.5, 1.15] },
   },
   {
     id: "belt", movement: "crossReach", title: "Пристегните ремень", kind: "hold",
     story: "Протяните ремень через грудь к пряжке и держите, пока не щёлкнет", holdCue: "Щёлк…",
-    reward: 4, bonus: 2, holdMs: 1500, reps: 3,
+    reward: 4, bonus: 2, holdMs: 1000, reps: 3,
   },
 ];
 
@@ -193,6 +199,8 @@ export interface TaskRule {
   returnFraction: number;
   /** Где рисовать цель, доля диапазона. По умолчанию — нижняя граница или середина окошка. */
   goal?: number;
+  /** Где должна быть кисть относительно плеча, в ширинах плеч (x — наружу, y — вниз). */
+  box?: { x?: [number, number]; y?: [number, number] };
 }
 
 export function taskRule(ex: ExerciseConfig, g: ActionConfig, cal?: Calibration | null): TaskRule {
@@ -202,6 +210,7 @@ export function taskRule(ex: ExerciseConfig, g: ActionConfig, cal?: Calibration 
     holdMs: g.holdMs ?? ex.holdMs,
     reps: g.reps ?? ex.repsPerTask,
     returnFraction: ex.returnFraction,
+    box: g.box,
   };
   if (g.atShoulder && cal && cal.max > cal.rest) {
     // Подъём вперёд: 0 — кисть на высоте плеча. Цель — чуть ниже плеча, но не выше 85% личного

@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import type { Arm, Calibration as Cal } from "@/types";
-import { calibrationFromSamples, calibrationOk, measure } from "@/services/movementAnalyzer";
+import { calibrationFromSamples, calibrationOk, measure, type Landmark } from "@/services/movementAnalyzer";
 import type { ExerciseConfig } from "@/config/exercises";
 import type { Register } from "@/hooks/usePoseDetection";
 import { armName } from "@/lib/hints";
@@ -35,6 +35,8 @@ export function Calibration({ arm, exercise: CFG, previous, register, onDone }: 
   const [seen, setSeen] = useState(true);
   const samples = useRef<{ rest: number[]; max: number[] }>({ rest: [], max: [] });
   const acc = useRef({ ms: 0, last: 0 });
+  /** Поза в покое: от её плеч меряем максимум — так же, как потом в задании (см. measure, ref). */
+  const restPose = useRef<Landmark[] | null>(null);
 
   useEffect(() => {
     if (!measuring) return;
@@ -42,11 +44,12 @@ export function Calibration({ arm, exercise: CFG, previous, register, onDone }: 
     const bucket = step === "rest" ? samples.current.rest : samples.current.max;
     bucket.length = 0;
     return register((f) => {
-      const m = measure(CFG.id, f.landmarks, arm, f.aspect, CFG.minVisibility);
+      const m = measure(CFG.id, f.landmarks, arm, f.aspect, CFG.minVisibility, step === "max" ? restPose.current : null);
       const dt = acc.current.last ? Math.min(100, f.t - acc.current.last) : 0;
       acc.current.last = f.t;
       setSeen(m.quality === "ok");
       if (m.quality !== "ok" || m.value === null) return;
+      if (step === "rest") restPose.current = f.landmarks;
       bucket.push(m.value);
       acc.current.ms += dt;
       setDone(Math.min(1, acc.current.ms / MEASURE_MS));
@@ -74,7 +77,7 @@ export function Calibration({ arm, exercise: CFG, previous, register, onDone }: 
     let okMs = 0, last = 0;
     const rest = median(samples.current.rest);
     return register((f) => {
-      const m = measure(CFG.id, f.landmarks, arm, f.aspect, CFG.minVisibility);
+      const m = measure(CFG.id, f.landmarks, arm, f.aspect, CFG.minVisibility, step === "max" ? restPose.current : null);
       const ok = m.quality === "ok" && m.value !== null;
       setSeen(ok);
       if (step === "max") {

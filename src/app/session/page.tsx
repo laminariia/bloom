@@ -25,8 +25,10 @@ import { SafetyButton } from "@/components/SafetyButton";
 import { PositionCheck } from "@/components/PositionCheck";
 import { Calibration } from "@/components/Calibration";
 import { ArmMeter, RepChecks } from "@/components/RepProgress";
+import { HandCursor } from "@/components/HandCursor";
 
-type Step = "arm" | "camera" | "position" | "choose" | "calibrate" | "play";
+/** Камера — первой: дальше всё можно делать поднятой рукой, не подходя к экрану. */
+type Step = "camera" | "arm" | "position" | "choose" | "calibrate" | "play";
 
 const TITLES: Record<Step, string> = {
   arm: "Подготовка",
@@ -48,7 +50,7 @@ export default function SessionPage() {
   const garden = useGarden();
   const cam = useCamera();
   const [test, setTest] = useState(false);
-  const [step, setStep] = useState<Step>("arm");
+  const [step, setStep] = useState<Step>("camera");
   const [armPick, setArmPick] = useState<Arm | null>(null);
   const arm: Arm = armPick ?? garden.arm ?? "left";
   const [scenario, setScenario] = useState<ScenarioConfig>(SCENES[0]);
@@ -70,19 +72,30 @@ export default function SessionPage() {
   useEffect(() => { session.current.startedAt = new Date().toISOString(); }, []);
 
   // Тестовый режим включается явно: /session?test=1 или ссылкой на шаге камеры.
+  // Если камера уже разрешена, она включается сама — не нужно подходить и нажимать.
+  const startCam = cam.start;
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- чтение URL после гидратации
-    if (new URLSearchParams(window.location.search).get("test") === "1") setTest(true);
-  }, []);
+    if (new URLSearchParams(window.location.search).get("test") === "1") {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- чтение URL после гидратации
+      setTest(true);
+      setStep("arm");
+      return;
+    }
+    navigator.permissions
+      ?.query({ name: "camera" as PermissionName })
+      .then((p) => { if (p.state === "granted") startCam(); })
+      .catch(() => {});
+  }, [startCam]);
 
-  // Камера включилась — переходим к проверке положения.
+  // Камера включилась — выбираем руку (уже можно рукой, без касаний).
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- реакция на внешнее событие камеры
-    if (step === "camera" && cam.status === "active") setStep("position");
+    if (step === "camera" && cam.status === "active") setStep("arm");
   }, [step, cam.status]);
 
   /* Маршрутизация кадров: один поток позы, потребитель зависит от шага. */
   const landmarksRef = useRef<Landmark[] | null>(null);
+  const aspectRef = useRef(4 / 3);
   const consumer = useRef<((f: PoseFrame) => void) | null>(null);
   const register = useCallback<Register>((fn) => {
     consumer.current = fn;
@@ -92,6 +105,7 @@ export default function SessionPage() {
   useEffect(() => { ctx.current = { arm, movement, test: testAmount }; });
   const dispatch = useCallback((f: PoseFrame) => {
     landmarksRef.current = f.landmarks;
+    aspectRef.current = f.aspect;
     const c = ctx.current;
     setQuality(measure(c.movement, f.landmarks, c.arm, f.aspect, exerciseById(c.movement).minVisibility).quality);
     consumer.current?.(f);
@@ -215,7 +229,7 @@ export default function SessionPage() {
     setArmPick(a);
     setCals({});
     setState((s) => ({ ...s, arm: a }));
-    setStep(test ? "choose" : "camera");
+    setStep(test ? "choose" : "position");
   };
 
   const onCalibrated = useCallback((c: Cal) => {
@@ -224,8 +238,19 @@ export default function SessionPage() {
     setStep("play");
   }, []);
 
-  const tracking = test ? "ok" : cam.status !== "active" || poseStatus !== "ready" ? "idle" : quality === "ok" ? "ok" : "lost";
+  // В задании качество — от анализатора: он меряет от плеч в покое и не теряет руку, когда она закрыла плечо.
+  const q = step === "play" && ex.frame && ex.frame.phase !== "paused" ? ex.frame.quality : quality;
+  const tracking = test ? "ok" : cam.status !== "active" || poseStatus !== "ready" ? "idle" : q === "ok" ? "ok" : "lost";
   const showCamera = step === "position" || step === "calibrate" || step === "play";
+  /** Управление поднятой рукой — на экранах выбора и в окнах между шагами, но не во время движения. */
+  const handsFree =
+    !test && cam.status === "active" && poseStatus === "ready" &&
+    (step === "arm" || step === "choose" || (step === "play" && (!!reward || ex.paused)));
+  const miniCam = !test && (step === "arm" || step === "choose") && (
+    <HandsFreeBar>
+      <CameraView setVideo={cam.setVideo} landmarksRef={landmarksRef} arm={arm} tracking={tracking} plain className="aspect-[4/3] w-36 shrink-0 sm:w-48" />
+    </HandsFreeBar>
+  );
   const reps = ex.frame?.reps ?? 0;
 
   const cameraBox = (
@@ -237,7 +262,7 @@ export default function SessionPage() {
         arm={arm}
         tracking={tracking}
         overlay={overlay}
-        hint={test ? null : poseStatus === "loading" ? "Загружаем распознавание…" : poseStatus === "error" ? "Не удалось загрузить распознавание. Проверьте интернет." : qualityHint(quality ?? undefined, arm)}
+        hint={test ? null : poseStatus === "loading" ? "Загружаем распознавание…" : poseStatus === "error" ? "Не удалось загрузить распознавание. Проверьте интернет." : qualityHint(q ?? undefined, arm)}
         className="aspect-[4/3] w-full"
       />
       {test && <TestControls amount={testAmount} onChange={setTestAmount} />}
@@ -272,6 +297,7 @@ export default function SessionPage() {
           >
             {step === "arm" && (
               <section className="mx-auto grid min-h-[calc(100dvh-9rem)] max-w-3xl content-center pb-10">
+                {miniCam}
                 <h2 className="text-3xl font-bold sm:text-4xl">Какой рукой будем заниматься?</h2>
                 <p className="mt-2 text-xl text-ink-soft">Выберите руку, которую тренируете.</p>
                 <div className="mt-6 grid gap-4 sm:grid-cols-2">
@@ -299,8 +325,11 @@ export default function SessionPage() {
                 <Camera className="size-12 text-leaf" aria-hidden />
                 <h2 className="mt-4 text-3xl font-bold">Нужна камера</h2>
                 <p className="mt-3 text-xl leading-relaxed">
-                  По камере приложение видит, как двигается {armName(arm)} рука. Видео обрабатывается только на этом
+                  По камере приложение видит, как вы двигаетесь. Видео обрабатывается только на этом
                   устройстве, никуда не отправляется и не сохраняется.
+                </p>
+                <p className="mt-3 text-xl leading-relaxed">
+                  Включите камеру здесь, а дальше можно не подходить к экрану: кнопки нажимаются поднятой рукой.
                 </p>
                 <CameraStatusText status={cam.status} />
                 <button
@@ -312,7 +341,7 @@ export default function SessionPage() {
                 >
                   {cam.status === "denied" || cam.status === "error" ? "Попробовать снова" : "Включить камеру"}
                 </button>
-                <button className="mt-5 text-base font-semibold text-ink-soft underline underline-offset-4" onClick={() => { setTest(true); setStep("choose"); }}>
+                <button className="mt-5 text-base font-semibold text-ink-soft underline underline-offset-4" onClick={() => { setTest(true); setStep("arm"); }}>
                   Нет камеры? Тестовый режим без распознавания
                 </button>
               </section>
@@ -392,6 +421,7 @@ export default function SessionPage() {
 
             {step === "choose" && (
               <section>
+                {miniCam}
                 <h2 className="text-3xl font-bold sm:text-4xl">Какую разминку сделаем?</h2>
                 <p className="mt-2 text-xl text-ink-soft">
                   Каждая разминка — несколько разных движений подряд, как обычные дела: попить воды, полить грядку, сорвать яблоко.
@@ -448,6 +478,25 @@ export default function SessionPage() {
           onFinish={finish}
         />
       )}
+      <HandCursor
+        enabled={handsFree}
+        screen={`${step}-${idx}-${reward ? "reward" : ""}-${ex.paused}`}
+        landmarksRef={landmarksRef}
+        aspectRef={aspectRef}
+      />
+    </div>
+  );
+}
+
+/** Маленькое зеркало над выбором: видно себя и подсказку, как нажимать рукой. */
+function HandsFreeBar({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="mb-6 flex items-center gap-4 rounded-[1.25rem] bg-linen p-3 pr-5">
+      {children}
+      <p className="text-lg leading-snug">
+        <b>Можно не подходить к экрану.</b> Поднимите руку — появится кружок. Наведите его на кнопку и подержите:
+        она нажмётся сама.
+      </p>
     </div>
   );
 }

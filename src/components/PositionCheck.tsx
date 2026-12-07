@@ -33,6 +33,15 @@ export function PositionCheck({ arm, register, onReady }: Props) {
     });
   }, [arm, register]);
 
+  // Всё видно — дальше само: человек уже сидит в метре от экрана.
+  const ready = useRef(onReady);
+  useEffect(() => { ready.current = onReady; });
+  useEffect(() => {
+    if (!stable) return;
+    const id = setTimeout(() => ready.current(), 800);
+    return () => clearTimeout(id);
+  }, [stable]);
+
   const shoulders = q !== "no-person" && q !== "swapped";
   const armSeen = q === "ok" || q === "facing";
   const items = [
@@ -59,6 +68,7 @@ export function PositionCheck({ arm, register, onReady }: Props) {
       <button className="btn btn-primary mt-7 w-full" disabled={!stable} onClick={onReady}>
         Всё видно, дальше
       </button>
+      <p className="mt-3 text-lg text-ink-soft">Когда всё видно, дальше откроется само.</p>
     </div>
   );
 }

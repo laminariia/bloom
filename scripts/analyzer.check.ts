@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   MovementAnalyzer, abductionAngle, calibrationFromSamples, calibrationOk, measure, syntheticPose, targetPoint, testCalibration, type Landmark,
 } from "../src/services/movementAnalyzer.ts";
+import { pointer } from "../src/lib/handPointer.ts";
 import { ACTIONS, EXERCISES, taskRule, type ExerciseConfig, type TaskRule } from "../src/config/exercises.ts";
 
 const cfg: ExerciseConfig = {
@@ -154,6 +155,70 @@ for (const aspect of [1, 4 / 3]) {
   const r1 = taskRule(fx, apple, c(-1.5, 0.5));
   assert.ok(Math.abs(r1.goal! - 0.675) < 1e-9 && r1.lo < r1.goal! && r1.hi > r1.goal! && r1.lo > fx.returnFraction);
   assert.equal(taskRule(fx, apple, c(-1.5, -0.5)).goal, 0.85); // до плеча не достаёт — цель ниже его максимума
+}
+
+// 13. Подъём вперёд: рука закрыла плечо, и оно «съехало» — замер идёт от плеч покоя, повтор засчитан.
+{
+  const fx = EXERCISES.find((x) => x.id === "flexion")!;
+  const c = testCalibration("flexion", "left");
+  const r: TaskRule = { lo: 0.7, hi: Infinity, holdMs: 100, reps: 5, returnFraction: 0.3, box: { x: [-0.75, 0.75] } };
+  const a = new MovementAnalyzer({ ...fx, smoothing: 1 }, r, c);
+  [0, 0.3, 0.6].forEach((k, i) => a.update(syntheticPose("flexion", "left", k), i * 50, 1));
+  const up = () => {
+    const l = syntheticPose("flexion", "left", 1);
+    l[11] = { x: 0.56, y: 0.34, visibility: 1 }; // плечо поднялось и сузилось
+    return l;
+  };
+  assert.ok(a.update(up(), 150, 1).progress > 0.9);
+  assert.equal(a.update(up(), 300, 1).counted, true);
+
+  // Кисть на той же высоте, но перед другим плечом — мимо яблока, не засчитывается.
+  const b = new MovementAnalyzer({ ...fx, smoothing: 1 }, r, c);
+  [0, 0.3, 0.6].forEach((k, i) => b.update(syntheticPose("flexion", "left", k), i * 50, 1));
+  const across = syntheticPose("flexion", "left", 1);
+  across[15] = { x: 0.41, y: 0.4, visibility: 1 };
+  const fr = [150, 300, 450, 600].map((t) => b.update(across, t, 1));
+  assert.equal(b.reps, 0, JSON.stringify(fr.at(-1)!.phase));
+}
+
+// 14. Листок: быстрое касание через грудь засчитывается, у живота — нет.
+{
+  const leaf = ACTIONS.find((x) => x.id === "leaf")!, cr = EXERCISES.find((x) => x.id === "crossReach")!;
+  const c = testCalibration("crossReach", "left");
+  const r = taskRule(cr, leaf, c);
+  const swipe = (y: number) => {
+    const a = new MovementAnalyzer(cr, r, c);
+    a.update(syntheticPose("crossReach", "left", 0), 0, 1);
+    const l = syntheticPose("crossReach", "left", 1);
+    l[15] = { ...l[15], y };
+    for (let t = 33; t <= 200; t += 33) a.update(l, t, 1);
+    return a.reps;
+  };
+  assert.equal(swipe(0.44), 1, "у плеча — смахнули");
+  assert.equal(swipe(0.72), 0, "у живота — мимо листка");
+}
+
+// 15. Управление рукой: опущенные руки — кружка нет; поднятая правая рука вправо — кружок справа (зеркально).
+{
+  const body = (rw: { x: number; y: number }) => {
+    const l: Landmark[] = Array.from({ length: 33 }, () => ({ x: 0.5, y: 0.9, visibility: 0 }));
+    l[11] = { x: 0.6, y: 0.4, visibility: 1 };
+    l[12] = { x: 0.4, y: 0.4, visibility: 1 };
+    l[15] = { x: 0.62, y: 0.75, visibility: 1 }; // левая опущена
+    l[16] = { ...rw, visibility: 1 };
+    return l;
+  };
+  assert.equal(pointer(body({ x: 0.38, y: 0.76 }), 1, -1), null, "руки опущены");
+  const right = pointer(body({ x: 0.25, y: 0.35 }), 1, -1);
+  const mid = pointer(body({ x: 0.45, y: 0.35 }), 1, -1);
+  assert.ok(right && mid && right !== "away" && mid !== "away");
+  assert.ok(right.x > mid.x && right.x > 0.5, "правая рука правее — кружок правее");
+  assert.ok(Math.abs(mid.x - 0.5) < 0.05, "перед плечом, ближе к груди — середина экрана");
+  const high = pointer(body({ x: 0.45, y: 0.2 }), 1, -1);
+  assert.ok(high && high !== "away" && high.y < mid.y, "выше рука — выше кружок");
+  const away = body({ x: 0.4, y: 0.3 });
+  away[11] = { ...away[11], visibility: 0.1 };
+  assert.equal(pointer(away, 1, -1), "away");
 }
 
 console.log("movementAnalyzer: all checks passed");

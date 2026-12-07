@@ -16,6 +16,8 @@ interface Props {
   overlay?: RefObject<Overlay | null>;
   /** Тестовый режим: вместо видео — вышитая фигурка из искусственной позы. */
   synthetic?: boolean;
+  /** Просто зеркало: без руки, цели и подсказок (на экранах выбора). */
+  plain?: boolean;
   className?: string;
 }
 
@@ -28,7 +30,7 @@ const ARM_IDX = {
  * Окно камеры, зеркальное как в зеркале. Поверх рисуется отслеживаемая рука
  * (зелёная — распознана, серая — потеряна), предмет в руке и цель. Видео нигде не сохраняется.
  */
-export function CameraView({ setVideo, landmarksRef, arm, tracking, hint, overlay, synthetic, className = "" }: Props) {
+export function CameraView({ setVideo, landmarksRef, arm, tracking, hint, overlay, synthetic, plain, className = "" }: Props) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const video = useRef<HTMLVideoElement | null>(null);
   const trackingRef = useRef(tracking);
@@ -48,7 +50,7 @@ export function CameraView({ setVideo, landmarksRef, arm, tracking, hint, overla
       const ctx = c.getContext("2d")!;
       ctx.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0);
       ctx.clearRect(0, 0, cw, ch);
-      const lms = landmarksRef.current;
+      const lms = plain ? null : landmarksRef.current;
       // Тестовая поза задана в квадратном кадре; реальная — в кадре видео.
       const vw = synthetic ? 1 : v?.videoWidth ?? 0, vh = synthetic ? 1 : v?.videoHeight ?? 0;
       if (!lms || !vw) return;
@@ -74,7 +76,7 @@ export function CameraView({ setVideo, landmarksRef, arm, tracking, hint, overla
     };
     raf = requestAnimationFrame(draw);
     return () => cancelAnimationFrame(raf);
-  }, [arm, landmarksRef, overlay, synthetic]);
+  }, [arm, landmarksRef, overlay, synthetic, plain]);
 
   const pill =
     tracking === "ok"
@@ -97,7 +99,7 @@ export function CameraView({ setVideo, landmarksRef, arm, tracking, hint, overla
         )}
         <canvas ref={canvas} className="absolute inset-0 size-full" aria-hidden />
       </div>
-      {!synthetic && (
+      {!synthetic && !plain && (
         <div
           className={`absolute left-3 top-3 flex items-center gap-2 rounded-full px-4 py-2 text-base font-semibold ${pill.cls}`}
           role="status"
@@ -106,7 +108,7 @@ export function CameraView({ setVideo, landmarksRef, arm, tracking, hint, overla
           {pill.text}
         </div>
       )}
-      {hint && tracking !== "ok" && (
+      {hint && !plain && tracking !== "ok" && (
         <p className="absolute inset-x-3 bottom-3 rounded-2xl bg-linen/95 px-4 py-3 text-center text-lg font-semibold text-ink">
           {hint}
         </p>
