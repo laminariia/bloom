@@ -88,11 +88,11 @@ a = new MovementAnalyzer(cfg, zone, cal); // диапазон 10..70: окошк
 f = run(a, [pose(10), ...Array(10).fill(pose(68))]);
 assert.equal(a.reps, 0);
 assert.equal(f.at(-1)!.phase, "over");
-run(a, [pose(50), pose(50), ...Array(4).fill(pose(68)), ...Array(8).fill(pose(50)), pose(10)], 3000); // дольше 300 мс выше окошка
+run(a, [pose(50), pose(50), ...Array(4).fill(pose(68)), ...Array(8).fill(pose(50)), pose(10)], 1100); // дольше 300 мс выше окошка
 assert.equal(a.reps, 1);
 assert.equal(a.streak, 0);
 assert.equal(a.clean, false);
-run(a, [pose(10), ...Array(9).fill(pose(50)), pose(10)], 6000);
+run(a, [pose(10), ...Array(9).fill(pose(50)), pose(10)], 2600);
 assert.equal(a.reps, 2);
 assert.equal(a.streak, 1);
 
@@ -109,7 +109,7 @@ for (const mv of ["abduction", "flexion", "handToMouth", "crossReach"] as const)
 // 9. Цель на экране: кисть, поставленная в targetPoint, даёт замер, равный цели (обратная задача).
 for (const aspect of [1, 4 / 3]) {
   for (const arm of ["left", "right"] as const) {
-    for (const [mv, v] of [["flexion", -0.6], ["crossReach", 0.5], ["abduction", 70]] as const) {
+    for (const [mv, v] of [["flexion", -0.6], ["crossReach", 0.5], ["abduction", 70], ["handToMouth", -0.9]] as const) {
       const lms = syntheticPose(mv, arm, 0);
       const p = targetPoint(mv, lms, arm, aspect, v)!;
       const w = arm === "left" ? 15 : 16, e = arm === "left" ? 13 : 14;
@@ -132,29 +132,33 @@ for (const aspect of [1, 4 / 3]) {
     a.update(pose(45), 50, 1); // без скачка больше maxJump
     a.update(pose(80), 100, 1);
     a.update(pose(50), 200, 1);
-    a.update(pose(50), 100 + outMs, 1);
-    a.update(pose(80), 150 + outMs, 1);
-    return a.update(pose(80), 700, 1).counted;
+    for (let t = 250; t <= 100 + outMs; t += 50) a.update(pose(50), t, 1);
+    for (let t = 150 + outMs; t <= 700; t += 50) a.update(pose(80), t, 1);
+    assert.equal(a.reps, 0, "время вне цели не идёт в зачёт");
+    a.update(pose(80), 800, 1);
+    return a.update(pose(80), 900, 1).counted;
   };
   assert.equal(run(150), true, "дрожание прощается");
   assert.equal(run(450), false, "долгий выход обрывает удержание");
 }
 
-// 11. Калибровка подъёма вперёд с рукой «на колене» (кисть почти у плеча) отклоняется.
+// 11. Различимый личный диапазон не требует заданной высоты исходной позы.
 {
   const f = { ...cfg, id: "flexion" as const, minCalibrationRange: 0.35 };
   const c = (rest: number, max: number) => ({ arm: "left" as const, movement: "flexion" as const, rest, max, date: "" });
-  assert.equal(calibrationOk(c(-0.3, 0.2), f), false);
+  assert.equal(calibrationOk(c(-0.3, 0.2), f), true);
+  assert.equal(calibrationOk(c(-0.3, -0.1), f), false);
   assert.equal(calibrationOk(c(-1.4, -0.2), f), true);
 }
 
-// 12. Яблоко — на уровне плеча, но никогда не выше личного максимума.
+// 12. Окно яблока масштабируется с размахом и не зависит от высоты плеча.
 {
   const apple = ACTIONS.find((x) => x.id === "apple")!, fx = EXERCISES.find((x) => x.id === "flexion")!;
   const c = (rest: number, max: number) => ({ arm: "left" as const, movement: "flexion" as const, rest, max, date: "" });
   const r1 = taskRule(fx, apple, c(-1.5, 0.5));
-  assert.ok(Math.abs(r1.goal! - 0.675) < 1e-9 && r1.lo < r1.goal! && r1.hi > r1.goal! && r1.lo > fx.returnFraction);
-  assert.equal(taskRule(fx, apple, c(-1.5, -0.5)).goal, 0.85); // до плеча не достаёт — цель ниже его максимума
+  assert.ok(r1.lo < r1.goal! && r1.hi > r1.goal! && r1.lo > fx.returnFraction && r1.hi <= 1);
+  assert.deepEqual(taskRule(fx, apple, c(-1.5, -0.5)), r1);
+  assert.equal(r1.lo, 0.35); // прежний наименьший порог
 }
 
 // 13. Подъём вперёд: рука закрыла плечо, и оно «съехало» — замер идёт от плеч покоя, повтор засчитан.

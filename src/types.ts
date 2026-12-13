@@ -34,7 +34,35 @@ export interface Calibration {
   rest: number;
   /** Комфортный максимум, показанный пользователем. */
   max: number;
+  /** Высота кисти от линии плеч в ширинах плеч, только на время задания crossReach, не хранить. */
+  depth?: { rest: number; max: number };
   date: string;
+}
+
+/** Одна попытка упражнения. В отчёт не входят точное время, поза или игровые награды. */
+export interface JournalEntry {
+  date: string; // местный день YYYY-MM-DD
+  arm: Arm;
+  action: ActionId;
+  movement: MovementId;
+  unit: "degrees" | "shoulderWidths";
+  measurementVersion: 1;
+  /** Все четыре числа в одной шкале замера. До калибровки все четыре равны null. */
+  rest: number | null;
+  max: number | null;
+  targetLow: number | null;
+  targetHigh: number | null;
+  reps: number;
+  planned: number;
+  outcome: "completed" | "skipped" | "stopped";
+  /** Наблюдение без пауз и длинных разрывов, в том числе с пригодным сигналом. */
+  activeMs: number | null;
+  trackedMs: number | null;
+}
+
+export interface ExerciseJournal {
+  version: 1;
+  entries: (JournalEntry & { source: "camera" })[];
 }
 
 export interface SessionRecord {
@@ -64,6 +92,7 @@ export interface GardenState {
   plots: Plot[];
   unlockedKinds: PlantKind[];
   sessions: SessionRecord[];
+  journal: ExerciseJournal;
   /** id грядки, изменившейся последней: подсвечиваем, пока не увидят. */
   highlightPlot: number | null;
 }

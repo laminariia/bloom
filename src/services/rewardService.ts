@@ -52,7 +52,7 @@ function plant(s: GardenState, plotId: number, kind: PlantKind): GardenState {
 }
 
 const CHANGE: Record<ActionId, string> = {
-  drink: "Вода выпита — сил прибавилось",
+  drink: "Движение выполнено, в саду появились капли",
   water: "Земля полита",
   apple: "Яблоки в корзине, на ветке завязались новые",
   leaf: "Листья сметены в компост",

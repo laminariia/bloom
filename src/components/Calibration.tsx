@@ -1,142 +1,148 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
+import { useIsPresent } from "framer-motion";
+import { Pause, RotateCcw, SkipForward } from "lucide-react";
 import type { Arm, Calibration as Cal } from "@/types";
-import { calibrationFromSamples, calibrationOk, measure, type Landmark } from "@/services/movementAnalyzer";
-import type { ExerciseConfig } from "@/config/exercises";
+import { CalibrationCapture, type Quality } from "@/services/movementAnalyzer";
+import { taskRule, type ActionConfig, type ExerciseConfig } from "@/config/exercises";
 import type { Register } from "@/hooks/usePoseDetection";
-import { armName } from "@/lib/hints";
-import { ExerciseDemo } from "./ExerciseDemo";
+import { qualityHint, rangeInstruction, restInstruction } from "@/lib/hints";
+import { TargetHint } from "./RepProgress";
 
-const MEASURE_MS = 3000;
-/** Сколько рука должна быть видна, прежде чем начнётся замер покоя. */
-const WAIT_MS = 3000;
-const RETRY_MS = 5000;
+export interface Setup {
+  step: "rest" | "max" | "done" | "failed";
+  measuring: boolean;
+}
 
-const median = (a: number[]) => [...a].sort((x, y) => x - y)[Math.floor(a.length / 2)] ?? 0;
-
-type Step = "rest" | "max" | "failed" | "done";
+export const initialSetup: Setup = { step: "rest", measuring: false };
 
 interface Props {
   arm: Arm;
   exercise: ExerciseConfig;
-  previous: Cal | undefined;
+  action: ActionConfig;
   register: Register;
+  setup: Setup;
+  onSetup: (next: Setup) => void;
   onDone: (c: Cal) => void;
+  onSkip: () => void;
+  onReset: () => void;
+  test: boolean;
 }
 
-/**
- * Калибровка под человека для конкретного движения: покой и комфортный максимум.
- * Замер идёт только пока рука хорошо видна; задания потом считаются от этого диапазона.
- */
-export function Calibration({ arm, exercise: CFG, previous, register, onDone }: Props) {
-  const [step, setStep] = useState<Step>("rest");
-  const [measuring, setMeasuring] = useState(false);
-  const [done, setDone] = useState(0); // 0..1
-  const [seen, setSeen] = useState(true);
-  const samples = useRef<{ rest: number[]; max: number[] }>({ rest: [], max: [] });
-  const acc = useRef({ ms: 0, last: 0 });
-  /** Поза в покое: от её плеч меряем максимум — так же, как потом в задании (см. measure, ref). */
-  const restPose = useRef<Landmark[] | null>(null);
+export function Calibration({ arm, exercise, action, register, setup, onSetup, onDone, onSkip, onReset, test }: Props) {
+  const { step, measuring } = setup;
+  const present = useIsPresent();
+  const capture = useRef<CalibrationCapture | null>(null);
+  const [result, setResult] = useState<Cal | null>(null);
+  const [progress, setProgress] = useState(0);
+  const [quality, setQuality] = useState<Quality>("ok");
+  const hint = qualityHint(quality, arm);
 
   useEffect(() => {
-    if (!measuring) return;
-    acc.current = { ms: 0, last: 0 };
-    const bucket = step === "rest" ? samples.current.rest : samples.current.max;
-    bucket.length = 0;
+    if (!measuring || !present) return;
+    const attempt = capture.current;
+    if (!attempt) return;
+    let finished = false;
     return register((f) => {
-      const m = measure(CFG.id, f.landmarks, arm, f.aspect, CFG.minVisibility, step === "max" ? restPose.current : null);
-      const dt = acc.current.last ? Math.min(100, f.t - acc.current.last) : 0;
-      acc.current.last = f.t;
-      setSeen(m.quality === "ok");
-      if (m.quality !== "ok" || m.value === null) return;
-      if (step === "rest") restPose.current = f.landmarks;
-      bucket.push(m.value);
-      acc.current.ms += dt;
-      setDone(Math.min(1, acc.current.ms / MEASURE_MS));
-      if (acc.current.ms >= MEASURE_MS) {
-        setMeasuring(false);
-        setDone(0);
-        if (step === "rest") setStep("max");
-        else {
-          const cal = calibrationFromSamples(arm, samples.current.rest, samples.current.max, CFG);
-          // Готово: больше не слушаем камеру, кадры уходят заданию.
-          if (cal) { setStep("done"); onDone(cal); }
-          else setStep("failed");
-        }
-      }
+      if (finished || document.hidden) return;
+      const next = attempt.update(f.landmarks, f.t, f.aspect);
+      setQuality(next.quality);
+      setProgress(next.progress);
+      if (next.step === step) return;
+      finished = true;
+      // Граница этапов — пауза. Пользователь сам решает, продолжать ли замер.
+      if (next.step === "done" || next.step === "failed") capture.current = null;
+      setResult(next.calibration);
+      onSetup({ step: next.step, measuring: false });
     });
-  }, [measuring, step, arm, register, onDone, CFG]);
+  }, [measuring, present, step, register, onSetup]);
 
-  /*
-   * Замер запускается сам, без кнопок: человек уже отошёл от экрана.
-   * Покой — после отсчёта, пока рука видна. Максимум — как только рука заметно сдвинулась.
-   */
-  const [countdown, setCountdown] = useState(Math.ceil(WAIT_MS / 1000));
-  useEffect(() => {
-    if (measuring || step === "failed" || step === "done") return;
-    let okMs = 0, last = 0;
-    const rest = median(samples.current.rest);
-    return register((f) => {
-      const m = measure(CFG.id, f.landmarks, arm, f.aspect, CFG.minVisibility, step === "max" ? restPose.current : null);
-      const ok = m.quality === "ok" && m.value !== null;
-      setSeen(ok);
-      if (step === "max") {
-        if (ok && m.value! - rest >= CFG.minCalibrationRange) setMeasuring(true);
-        return;
-      }
-      okMs = ok ? okMs + (last ? Math.min(100, f.t - last) : 0) : 0;
-      last = f.t;
-      setCountdown(Math.max(1, Math.ceil((WAIT_MS - okMs) / 1000)));
-      if (okMs >= WAIT_MS) setMeasuring(true);
-    });
-  }, [measuring, step, arm, register, CFG]);
-
-  // Не получилось — через несколько секунд пробуем заново, тоже без кнопки.
-  useEffect(() => {
-    if (step !== "failed") return;
-    const id = setTimeout(() => setStep("rest"), RETRY_MS);
-    return () => clearTimeout(id);
-  }, [step]);
-
-  const text = {
-    rest: { h: "Рука в покое", p: `Опустите ${armName(arm) === "левая" ? "левую" : "правую"} руку свободно вдоль тела и не двигайте ею 3 секунды.` },
-    max: { h: CFG.title, p: CFG.calibrateMax },
-    failed: { h: "Не получилось измерить", p: "Не удалось надёжно измерить. В покое рука должна свободно висеть вниз, а камера — видеть вас от головы до пояса. Сядьте чуть дальше от камеры и попробуйте ещё раз, без боли." },
-    done: { h: "Готово", p: "Настройка сохранена. Начинаем задание." },
+  const start = () => {
+    if (step === "rest") capture.current = new CalibrationCapture(exercise, arm);
+    setProgress(0);
+    setQuality("ok");
+    onSetup({ step, measuring: true });
+  };
+  const reset = () => {
+    capture.current = null;
+    setResult(null);
+    onReset();
+  };
+  const title = {
+    rest: "Рука в покое",
+    max: "Комфортный предел",
+    failed: "Замер не получился",
+    done: "Проверьте настройку",
   }[step];
+  const movement = action.id === "belt" ? "Рука через грудь в сторону пряжки"
+    : action.id === "leaf" ? "Рука через грудь в сторону листка" : exercise.title;
+  const rule = result && taskRule(exercise, action, result);
+  const span = result ? result.max - result.rest : 0;
+  const degrees = exercise.id === "abduction";
 
   return (
     <div>
-      <h2 className="text-3xl font-bold">{text.h}</h2>
-      <p className="mt-1 text-lg text-ink-soft">Настройка движения «{CFG.title}» под вас, шаг {step === "rest" ? 1 : 2} из 2</p>
-      <p className="mt-3 text-xl leading-relaxed">{text.p}</p>
-      {step === "max" && <ExerciseDemo movement={CFG.id} arm={arm} className="mx-auto mt-4 h-40 w-auto" />}
-
-      {measuring ? (
-        <div className="mt-6" role="status" aria-live="polite">
-          <div className="h-5 overflow-hidden rounded-full bg-aida">
-            <div className="h-full rounded-full bg-leaf transition-[width] duration-100" style={{ width: `${done * 100}%` }} />
+      <p className="mb-2 text-lg font-semibold text-leaf-deep">
+        {arm === "left" ? "Левая" : "Правая"} рука · {movement}
+      </p>
+      <h2 className="text-3xl font-bold">{title}</h2>
+      {step === "done" && result && rule ? (
+        <div className="mt-4 grid gap-4">
+          <p className="text-xl">Опустите руку и отдохните. Начните, только если вам удобно.</p>
+          <div className="rounded-2xl bg-aida p-4">
+            <p className="text-lg">{test ? "Синтетический размах" : "Размах от покоя до удобного положения"}</p>
+            <p className="tabular mb-3 text-3xl font-bold">
+              {span.toLocaleString("ru-RU", { maximumFractionDigits: degrees ? 1 : 2 })}
+              {degrees ? "°" : " ширины плеч"}
+            </p>
+            <TargetHint rule={rule} />
           </div>
-          <p className="mt-3 text-lg">{seen ? "Замеряем… держите так" : "Руку не видно — замер на паузе"}</p>
+          <p className="text-lg text-ink-soft">Это ориентир игры. Камера не может определить боль или безопасность движения.</p>
+          <button type="button" className="btn btn-primary" onClick={() => onDone(result)}>Начать упражнение</button>
         </div>
+      ) : step === "failed" ? (
+        <p role="status" className="mt-4 rounded-2xl bg-sun-soft p-4 text-xl">
+          Опустите руку и отдохните. Проверьте, видны ли плечи и рука. Не тянитесь дальше ради замера.
+          Можно повторить настройку или пропустить задание.
+        </p>
       ) : (
-        <div className="mt-6 grid gap-3">
-          <p className="rounded-2xl bg-sun-soft px-5 py-4 text-xl font-semibold" role="status" aria-live="polite">
-            {step === "failed"
-              ? "Сейчас попробуем ещё раз"
-              : !seen
-                ? "Встаньте так, чтобы руку было видно в камере — замер начнётся сам"
-                : step === "rest"
-                  ? <>Замер начнётся сам через <span className="tabular">{countdown}</span> с</>
-                  : "Замер начнётся сам, как только рука двинется"}
+        <div className="mt-3 grid gap-4">
+          <p className="text-xl">{step === "rest" ? restInstruction : rangeInstruction(exercise.id)}</p>
+          <p className="text-lg text-ink-soft">
+            {step === "rest"
+              ? "Сначала измерим положение в покое, затем движение в удобных для вас пределах."
+              : "Не тянитесь дальше. Если чувствуете боль или усталость, остановитесь."}
           </p>
-          {previous && previous.arm === arm && calibrationOk(previous, CFG) && step === "rest" && (
-            <button className="btn btn-quiet" onClick={() => onDone(previous)}>
-              Оставить прошлую настройку
+          {test && <p className="rounded-2xl bg-aida p-3 text-lg">
+            {step === "rest" ? "Оставьте ползунок на нуле." : "Для примера поставьте ползунок на 80. Двигать рукой не нужно."}
+          </p>}
+          {measuring ? (
+            <>
+              <div className="h-5 overflow-hidden rounded-full bg-aida" role="progressbar" aria-valuenow={Math.round(progress * 100)} aria-label="Замер движения">
+                <div className="h-full rounded-full bg-leaf" style={{ width: `${progress * 100}%` }} />
+              </div>
+              <p role="status" className="text-lg">{hint ?? (progress > 0 ? "Измеряем. Оставайтесь так, пока удобно." : "Ждём устойчивого положения. Всегда можно пропустить шаг.")}</p>
+              <button type="button" className="btn btn-quiet" onClick={reset}>
+                <Pause className="size-6" aria-hidden /> Остановить замер
+              </button>
+            </>
+          ) : (
+            <button type="button" className="btn btn-primary" onClick={start}>
+              {step === "rest" ? "Измерить покой" : "Измерить движение"}
             </button>
           )}
         </div>
       )}
+      <div className="mt-3 flex flex-wrap gap-3">
+        {!measuring && step !== "rest" && (
+          <button type="button" className="btn btn-quiet grow px-4" onClick={reset}>
+            <RotateCcw className="size-6" aria-hidden /> Настроить заново
+          </button>
+        )}
+        <button type="button" className="btn btn-quiet grow px-4" onClick={onSkip}>
+          <SkipForward className="size-6" aria-hidden /> Пропустить
+        </button>
+      </div>
     </div>
   );
 }

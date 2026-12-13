@@ -12,7 +12,7 @@ export function useExercise(
   config: ExerciseConfig,
   rule: TaskRule | null,
   calibration: Calibration | null,
-  onRep: (frame: Frame, pause: () => void) => void,
+  onFrame: (frame: Frame, t: number, pause: () => void) => void,
 ) {
   const analyzer = useMemo(
     () => (calibration && rule ? new MovementAnalyzer(config, rule, calibration) : null),
@@ -23,8 +23,8 @@ export function useExercise(
   const [pausedOn, setPausedOn] = useState<MovementAnalyzer | null>(null);
   const paused = analyzer !== null && pausedOn === analyzer;
   const last = useRef({ t: 0, phase: "", quality: "" });
-  const repCb = useRef(onRep);
-  useEffect(() => { repCb.current = onRep; });
+  const frameCb = useRef(onFrame);
+  useEffect(() => { frameCb.current = onFrame; });
 
   const pause = useCallback(() => { analyzer?.pause(); setPausedOn(analyzer); }, [analyzer]);
 
@@ -32,7 +32,7 @@ export function useExercise(
     (f: PoseFrame) => {
       if (!analyzer) return;
       const r = analyzer.update(f.landmarks, f.t, f.aspect);
-      if (r.counted) repCb.current(r, pause);
+      frameCb.current(r, f.t, pause);
       const l = last.current;
       if (r.counted || r.phase !== l.phase || r.quality !== l.quality || f.t - l.t > UI_INTERVAL_MS) {
         last.current = { t: f.t, phase: r.phase, quality: r.quality };

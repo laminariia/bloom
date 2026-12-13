@@ -42,13 +42,24 @@ export function RepChecks({ reps, total, streak }: { reps: number; total: number
   );
 }
 
-const MAX = 1.2; // шкала до 120% личного диапазона
+export function TargetHint({ rule }: { rule: TaskRule }) {
+  const lo = Math.round(rule.lo * 100);
+  const hi = Math.round(rule.hi * 100);
+  return (
+    <p className="text-lg">
+      <strong>{hi < 100 ? `Игровая зона — ${lo}–${hi}%` : `Порог игры — ${lo}%`}</strong> вашего комфортного размаха.
+      Дальше тянуться не нужно.
+    </p>
+  );
+}
+
+const MAX = 1; // край шкалы — измеренный комфортный предел
 
 /** Где сейчас рука относительно цели: заливка, цель (отметка или «окошко») и удержание. */
 export function ArmMeter({ frame, rule, kind, cue = "Держите…" }: { frame: Frame | null; rule: TaskRule; kind: ChallengeKind; cue?: string }) {
-  const p = Math.min(MAX, frame?.progress ?? 0) / MAX;
+  const p = Math.max(0, Math.min(MAX, frame?.progress ?? 0)) / MAX;
   const lo = rule.lo / MAX;
-  const hi = Number.isFinite(rule.hi) ? rule.hi / MAX : null;
+  const hi = rule.hi < MAX ? rule.hi / MAX : null;
   const holding = frame?.phase === "holding";
   const lost = !frame || frame.phase === "lost";
   const left = Math.max(0, Math.ceil((rule.holdMs * (1 - (frame?.hold ?? 0))) / 1000));
@@ -57,15 +68,16 @@ export function ArmMeter({ frame, rule, kind, cue = "Держите…" }: { fra
     : frame.phase === "paused"
       ? "Пауза"
       : frame.phase === "over"
-        ? "Чуть ниже — в кольцо"
+        ? "Вернитесь в удобное положение"
         : holding
           ? kind === "reps" ? cue : `${cue} ${left} с`
           : frame.phase === "returning"
             ? "Отлично! Теперь опустите руку"
-            : "Дотянитесь до цели в кольце";
+            : "Двигайтесь только пока удобно";
   return (
     <div>
-      <p className="text-xl font-semibold" aria-live="polite">{msg}</p>
+      <TargetHint rule={rule} />
+      <p className="mt-2 text-xl font-semibold" aria-live="polite">{msg}</p>
       <div className="relative mt-3 h-8 rounded-full bg-aida-hole/60">
         {hi !== null && (
           <div

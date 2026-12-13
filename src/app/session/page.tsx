@@ -10,11 +10,11 @@ import {
 import { useGarden } from "@/hooks/useGarden";
 import type { PoseFrame, Register } from "@/hooks/usePoseDetection";
 import { useExercise } from "@/hooks/useExercise";
-import { useExerciseVoice } from "@/hooks/useExerciseVoice";
-import { measure, syntheticPose, testCalibration, type Frame, type Landmark, type Quality } from "@/services/movementAnalyzer";
+import { useExerciseVoice, type VoiceClip } from "@/hooks/useExerciseVoice";
+import { measure, syntheticPose, type Frame, type Landmark, type Quality } from "@/services/movementAnalyzer";
 import { completeScenario, completeTask, type RewardEvent } from "@/services/rewardService";
-import { setState } from "@/services/storage";
-import { armName, qualityHint, spokenInstruction } from "@/lib/hints";
+import { defaultState, getState, recordExercise, setState } from "@/services/storage";
+import { armName, qualityHint, rangeInstruction, restInstruction, spokenInstruction } from "@/lib/hints";
 import { APPLE, BELT, CAN, LEAF, cupPattern } from "@/lib/patterns";
 import type { Overlay } from "@/lib/arOverlay";
 import { CameraView } from "@/components/CameraView";
@@ -23,7 +23,7 @@ import { Stitches } from "@/components/Stitches";
 import { RewardModal } from "@/components/RewardModal";
 import { SafetyButton } from "@/components/SafetyButton";
 import { PositionCheck } from "@/components/PositionCheck";
-import { Calibration } from "@/components/Calibration";
+import { Calibration, initialSetup, type Setup } from "@/components/Calibration";
 import { ArmMeter, RepChecks } from "@/components/RepProgress";
 import { useHandsControl, useHandsFree } from "@/components/HandsFree";
 
@@ -39,8 +39,9 @@ const TITLES: Record<Step, string> = {
   play: "",
 };
 
-/** Передышка между шагами разминки; потом следующий шаг начинается сам. */
-const REST_MS = 10000;
+const newAttempt = () => ({
+  reps: 0, active: 0, tracked: 0, last: null as number | null, good: false, saved: false,
+});
 
 const SCENES = SCENARIOS.filter((s) => scenarioSteps(s).length > 0);
 const APPROVED = EXERCISES.filter((e) => e.enabled).every((e) => e.approvedBySpecialist);
@@ -48,6 +49,7 @@ const APPROVED = EXERCISES.filter((e) => e.enabled).every((e) => e.approvedBySpe
 export default function SessionPage() {
   const router = useRouter();
   const garden = useGarden();
+  const [demoGarden, setDemoGarden] = useState(defaultState);
   const hands = useHandsFree();
   const cam = hands.cam;
   const [test, setTest] = useState(false);
@@ -60,9 +62,8 @@ export default function SessionPage() {
   const action = actionById(steps[idx] ?? steps[0]);
   const movement = action.movement;
   const exercise = exerciseById(movement);
-  /** Калибровки, подтверждённые в этом занятии (заново или «оставить прошлую»). */
-  const [cals, setCals] = useState<Partial<Record<MovementId, Cal>>>({});
-  const cal = cals[movement] ?? null;
+  const [cal, setCal] = useState<Cal | null>(null);
+  const [setup, setSetup] = useState<Setup>(initialSetup);
   const rule = useMemo(() => taskRule(exercise, action, cal), [exercise, action, cal]);
   const [reward, setReward] = useState<{ event: RewardEvent; last: boolean; done: ActionId[] } | null>(null);
   const [quality, setQuality] = useState<Quality | null>(null);
@@ -122,71 +123,130 @@ export default function SessionPage() {
     return () => clearInterval(id);
   }, [test, step, dispatch]);
 
-  /* Шаг разминки */
-  const idxRef = useRef(idx);
-  const stepsRef = useRef(steps);
-  const beginRef = useRef<(i: number) => void>(() => {});
-  const finishStep = useCallback((a: ActionId, clean: boolean, completed: boolean) => {
-    const r = run.current;
-    let ev: RewardEvent | null = null;
-    if (completed) {
-      setState((s) => {
-        const t = completeTask(s, a, clean);
-        ev = t.event;
-        return t.state;
-      });
-      r.done.push(a);
-      r.drops += ev!.drops;
-      session.current.tasks.push(a);
-      const mv = actionById(a).movement;
-      if (!session.current.movements.includes(mv)) session.current.movements.push(mv);
-    }
-    const last = idxRef.current >= stepsRef.current.length - 1;
-    if (last && !r.done.length) return setStep("choose"); // всё пропущено — просто к выбору
-    if (last) {
-      setState((s) => {
-        const t = completeScenario(s, r.drops);
-        ev = t.event;
-        return t.state;
-      });
-    }
-    if (ev) setReward({ event: ev, last, done: [...r.done] });
-    else beginRef.current(idxRef.current + 1); // пропущенный шаг без награды — сразу следующий
-  }, []);
+  // Один замер на каждое задание. При смене руки или задания замеряем заново.
+  const attempt = useRef(newAttempt());
+  const begin = (i: number) => {
+    setIdx(i);
+    setCal(null);
+    setSetup(initialSetup);
+    setTestAmount(0);
+    setStep("calibrate");
+  };
+  const startScenario = (s: ScenarioConfig) => {
+    setScenario(s);
+    run.current = { done: [], drops: 0 };
+    begin(0);
+  };
+  useEffect(() => {
+    if (step === "calibrate") attempt.current = newAttempt();
+  }, [step, idx]);
 
-  const taskRef = useRef({ action: action.id, rule });
-  useEffect(() => { taskRef.current = { action: action.id, rule }; });
-  const ex = useExercise(exercise, rule, cal, (f: Frame, pause) => {
+  const saveAttempt = (outcome: "completed" | "skipped" | "stopped") => {
+    const a = attempt.current;
+    if (a.saved) return false;
+    a.saved = true;
+    if (!test) {
+      const measured = a.active >= 1;
+      recordExercise({
+        test, arm, action: action.id, calibration: cal, rule, outcome, reps: a.reps,
+        activeMs: measured ? a.active : null, trackedMs: measured ? a.tracked : null,
+      });
+    }
+    return true;
+  };
+
+  const finishStep = (completed: boolean, clean = false) => {
+    if (!saveAttempt(completed ? "completed" : "skipped")) return;
+    const r = run.current;
+    const last = idx >= steps.length - 1;
+    if (!completed && !last) return begin(idx + 1);
+    if (!completed && !r.done.length) return setStep("choose");
+
+    // Демо меняет только временный сад и не записывает ни замеры, ни награды.
+    const base = test ? demoGarden : getState();
+    const task = completed ? completeTask(base, action.id, clean) : null;
+    if (task) {
+      r.done.push(action.id);
+      r.drops += task.event.drops;
+      session.current.tasks.push(action.id);
+      if (!session.current.movements.includes(movement)) session.current.movements.push(movement);
+    }
+    const win = last ? completeScenario(task?.state ?? base, r.drops) : task;
+    if (win) {
+      if (test) setDemoGarden(win.state);
+      else setState(() => win.state);
+      setReward({ event: win.event, last, done: [...r.done] });
+    }
+  };
+
+  const ex = useExercise(exercise, rule, cal, (f, t, pause) => {
+    const a = attempt.current;
+    if (a.saved || f.phase === "paused") return;
+    // Доля пригодных данных считается только между соседними кадрами упражнения.
+    // Нельзя приписывать остановку потока или время на паузе движению.
+    const dt = a.last === null ? 0 : t - a.last;
+    const ok = f.quality === "ok" && f.phase !== "lost";
+    if (dt > 0 && dt <= 250) {
+      a.active += dt;
+      if (ok && a.good) a.tracked += dt;
+    }
+    a.last = t;
+    a.good = ok;
+    if (!f.counted) return;
+    a.reps = f.reps;
     session.current.reps++;
-    const t = taskRef.current;
-    if (f.reps >= t.rule.reps) {
+    if (f.reps >= rule.reps) {
       pause();
-      setTimeout(() => finishStep(t.action, f.clean, true), 1000); // дать доиграть анимации
+      finishStep(true, f.clean);
     }
   });
 
   useEffect(() => {
-    if (step === "play" && !reward) return register(ex.handle);
-  }, [step, reward, ex.handle, register]);
+    if (step !== "play" || reward || ex.paused) return;
+    attempt.current.last = null;
+    return register(ex.handle);
+  }, [step, reward, ex.handle, ex.paused, register]);
 
-  /* Предмет в руке и цель поверх камеры. */
   const overlay = useRef<Overlay | null>(null);
   useEffect(() => {
     overlay.current = step === "play" && cal ? { action: action.id, kind: action.kind, arm, cal, rule, frame: ex.frame } : null;
   });
 
-  const canSpeak = step === "play" && !reward && !ex.paused && (test || (cam.status === "active" && poseStatus !== "error"));
+  const settingUp = step === "calibrate" && (setup.step === "rest" || setup.step === "max");
+  const clip: VoiceClip = settingUp
+    ? setup.step === "rest" ? "rest" : `range-${movement}`
+    : `${action.id}-${arm}`;
+  const cue = settingUp
+    ? setup.step === "rest" ? restInstruction : rangeInstruction(movement)
+    : spokenInstruction(action.id, arm);
+  const hasCue = (step === "play" || settingUp) && !reward;
+  const canSpeak = hasCue && !ex.paused && (test || (cam.status === "active" && poseStatus !== "error"));
   const { automatic, error: voiceError, speak, stop: stopVoice, toggle: toggleVoice } = useExerciseVoice(
-    spokenInstruction(action.id, arm),
-    step === "play" && !reward ? `${scenario.id}:${idx}` : null,
-    canSpeak,
+    cue, clip, hasCue ? `${scenario.id}:${idx}:${clip}` : null, canSpeak,
   );
 
-  const finish = useCallback(() => {
+  const resetSetup = useCallback(() => {
     stopVoice();
-    release(); // на ноутбуке камера остаётся: в саду тоже можно управлять рукой
+    setSetup(initialSetup);
+    setTestAmount(0);
+  }, [stopVoice]);
+  const pause = ex.pause;
+  useEffect(() => {
+    const hide = () => {
+      if (!document.hidden) return;
+      if (step === "play") pause();
+      if (step === "calibrate" && setup.measuring) resetSetup();
+    };
+    document.addEventListener("visibilitychange", hide);
+    return () => document.removeEventListener("visibilitychange", hide);
+  }, [step, setup.measuring, pause, resetSetup]);
+
+  const finish = () => {
+    stopVoice();
+    if ((step === "play" || step === "calibrate") && !reward) saveAttempt("stopped");
+    release();
     const s = session.current;
-    if (s.reps > 0 || s.tasks.length) {
+    if (!test && (s.reps > 0 || s.tasks.length)) {
       setState((g) => ({
         ...g,
         sessions: [
@@ -199,53 +259,20 @@ export default function SessionPage() {
       }));
     }
     router.push("/");
-  }, [stopVoice, release, arm, test, router, scenario.id]);
-
-  const play = () => {
-    ex.resetReps();
-    ex.resume();
-    setTestAmount(0);
-    setStep("play");
   };
-
-  /** Начать шаг i: если движение ещё не настроено в этом занятии — сначала калибровка. */
-  const begin = (i: number) => {
-    const mv = actionById(stepsRef.current[i]).movement;
-    setIdx(i);
-    setTestAmount(0);
-    if (cals[mv]) play();
-    else if (test) {
-      setCals((c) => ({ ...c, [mv]: testCalibration(mv, arm) }));
-      play();
-    } else setStep("calibrate");
-  };
-  useEffect(() => { idxRef.current = idx; stepsRef.current = steps; beginRef.current = begin; });
-
-  const startScenario = (s: ScenarioConfig) => {
-    setScenario(s);
-    stepsRef.current = scenarioSteps(s);
-    run.current = { done: [], drops: 0 };
-    begin(0);
-  };
-
-  // После калибровки или смены шага анализатор пересоздаётся; сбрасываем его повторы.
-  useEffect(() => {
-    if (step === "play") ex.resetReps();
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- только при смене калибровки или задания
-  }, [cal, rule]);
 
   const chooseArm = (a: Arm) => {
     setArmPick(a);
-    setCals({});
-    setState((s) => ({ ...s, arm: a }));
+    if (!test) setState((s) => ({ ...s, arm: a }));
     setStep(test ? "choose" : "position");
   };
 
-  const onCalibrated = useCallback((c: Cal) => {
-    setCals((all) => ({ ...all, [c.movement]: c }));
-    setState((s) => ({ ...s, calibrations: { ...s.calibrations, [c.movement]: c } }));
+  const onCalibrated = (c: Cal) => {
+    ex.resetReps();
+    setCal(c);
+    setTestAmount(0);
     setStep("play");
-  }, []);
+  };
 
   // В задании качество — от анализатора: он меряет от плеч в покое и не теряет руку, когда она закрыла плечо.
   const q = step === "play" && ex.frame && ex.frame.phase !== "paused" ? ex.frame.quality : quality;
@@ -254,10 +281,10 @@ export default function SessionPage() {
   /** Управление поднятой рукой — на экранах выбора и в окнах между шагами, но не во время движения. */
   const handsFree =
     !test && cam.status === "active" && poseStatus === "ready" &&
-    (step === "arm" || step === "choose" || (step === "play" && (!!reward || ex.paused)));
+    (step === "arm" || step === "choose" || (step === "calibrate" && !setup.measuring) || !!reward || (step === "play" && ex.paused));
   useHandsControl({
     cursor: handsFree,
-    screen: `${step}-${idx}-${reward ? "reward" : ""}-${ex.paused}`,
+    screen: `${step}-${idx}-${setup.step}-${setup.measuring}-${reward ? "reward" : ""}-${ex.paused}`,
     mirror: !(showCamera && !test),
   });
   const reps = ex.frame?.reps ?? 0;
@@ -293,7 +320,7 @@ export default function SessionPage() {
     <div className="min-h-dvh">
       {test && (
         <p className="bg-rose px-4 py-2 text-center text-base font-semibold text-white">
-          Тестовый режим: камера выключена, движение задаётся ползунком и не распознаётся
+          Тестовый режим без камеры. Поза синтетическая, результаты не сохраняются.
         </p>
       )}
       <header className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-4 sm:flex-nowrap sm:px-6">
@@ -303,7 +330,7 @@ export default function SessionPage() {
         <h1 className={`order-last basis-full text-xl font-bold sm:order-none sm:basis-auto ${step === "play" ? "" : "max-sm:sr-only"}`}>
           {step === "play" || step === "calibrate" ? scenario.title : TITLES[step]}
         </h1>
-        <SafetyButton onOpen={() => { stopVoice(); ex.pause(); }} onStop={finish} />
+        <SafetyButton onOpen={() => { stopVoice(); if (setup.measuring) resetSetup(); ex.pause(); }} onStop={finish} />
       </header>
 
       <main className="mx-auto max-w-6xl px-4 pb-10 sm:px-6">
@@ -311,11 +338,11 @@ export default function SessionPage() {
           mode="wait"
           onExitComplete={() => {
             // После прокрутки к карточке или кнопке пропуска покажем управление озвучкой.
-            if (step === "choose" || step === "play") window.scrollTo(0, 0);
+            if (step === "choose" || step === "play" || step === "calibrate") window.scrollTo(0, 0);
           }}
         >
           <motion.div
-            key={step === "play" ? `play-${idx}` : step}
+            key={`${step}-${idx}`}
             initial={{ opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -6 }}
@@ -372,10 +399,10 @@ export default function SessionPage() {
               </section>
             )}
 
-            {step === "play" && !reward && (
+            {hasCue && (
               <div className="mb-4 flex flex-wrap items-center gap-2">
                 <button className="btn btn-quiet min-h-14 px-4 max-sm:w-full" type="button" onClick={speak} disabled={!canSpeak}>
-                  <Volume2 className="size-6" aria-hidden /> Прослушать упражнение
+                  <Volume2 className="size-6" aria-hidden /> {settingUp ? "Прослушать настройку" : "Прослушать упражнение"}
                 </button>
                 {voiceToggle}
                 {voiceError && <p role="status" className="basis-full text-ink-soft">{voiceError}</p>}
@@ -387,7 +414,7 @@ export default function SessionPage() {
                 {step === "play" ? (
                   <section className="linen order-2 p-5 sm:p-7">
                     <StepTrail steps={steps} idx={idx} />
-                    <div className="mt-5 flex items-center gap-4">
+                    <div className="mt-5 flex flex-wrap items-center gap-4 sm:flex-nowrap">
                       <ExerciseDemo movement={movement} arm={arm} className="h-28 w-auto shrink-0" />
                       <div>
                         <h2 className="text-3xl font-bold">{action.title}</h2>
@@ -415,7 +442,7 @@ export default function SessionPage() {
                         {ex.paused ? <Play className="size-6" aria-hidden /> : <Pause className="size-6" aria-hidden />}
                         {ex.paused ? "Продолжить" : "Пауза"}
                       </button>
-                      <button className="btn btn-quiet" onClick={() => { ex.pause(); finishStep(action.id, false, false); }}>
+                      <button className="btn btn-quiet" onClick={() => { stopVoice(); ex.pause(); finishStep(false); }}>
                         <SkipForward className="size-6" aria-hidden />
                         Пропустить
                       </button>
@@ -436,7 +463,12 @@ export default function SessionPage() {
                         key={movement}
                         arm={arm}
                         exercise={exercise}
-                        previous={garden.calibrations[movement]}
+                        action={action}
+                        setup={setup}
+                        onSetup={setSetup}
+                        onReset={resetSetup}
+                        onSkip={() => { stopVoice(); finishStep(false); }}
+                        test={test}
                         register={register}
                         onDone={onCalibrated}
                       />
@@ -461,8 +493,12 @@ export default function SessionPage() {
                   {voiceToggle}
                 </div>
                 <p className="mt-2 text-xl text-ink-soft">
-                  Каждая разминка — несколько разных движений подряд, как обычные дела. Предметы воображаемые, держите руку пустой.
+                  Выбирайте движения, согласованные с реабилитологом. Перед каждым заданием проверим удобный размах.
+                  Предметы воображаемые, держите руку пустой. Если устали, сделайте паузу или закончите занятие.
                 </p>
+                {!test && <p className="mt-3 text-lg text-ink-soft">
+                  Замеры и повторы останутся в этом браузере. В разделе «Прогресс» можно посмотреть, скачать или удалить журнал.
+                </p>}
                 <div className="mt-6 grid gap-4 lg:grid-cols-3">
                   {SCENES.map((s) => (
                     <button
@@ -502,11 +538,10 @@ export default function SessionPage() {
       {reward && (
         <RewardModal
           event={reward.event}
-          garden={garden}
+          garden={test ? demoGarden : garden}
           title={reward.last ? "Разминка пройдена" : `Готово: ${action.title.toLowerCase()}`}
           done={reward.last ? reward.done.map((a) => actionById(a).title) : undefined}
           more={reward.last ? "Ещё разминка" : `Дальше: ${actionById(steps[idx + 1]).title.toLowerCase()}`}
-          autoMs={reward.last ? undefined : REST_MS}
           onMore={() => {
             setReward(null);
             if (reward.last) setStep("choose");
@@ -589,7 +624,7 @@ function TestControls({ amount, onChange }: { amount: number; onChange: (n: numb
   return (
     <div className="linen p-5">
       <label htmlFor="test-amount" className="block text-lg font-semibold">
-        Тест: положение руки <span className="tabular">{pct}%</span> диапазона
+        Положение в демо · <span className="tabular">{pct}</span>
       </label>
       <input
         id="test-amount"
@@ -600,7 +635,7 @@ function TestControls({ amount, onChange }: { amount: number; onChange: (n: numb
         onChange={(e) => onChange(Number(e.target.value) / 100)}
         className="mt-3 h-10 w-full accent-[var(--color-leaf)]"
       />
-      <p className="mt-1 text-base text-ink-soft">0% — рука в покое, 100% — личный максимум из калибровки.</p>
+      <p className="mt-1 text-base text-ink-soft">0 — покой. Ползунок меняет позу фигуры, камера не используется.</p>
     </div>
   );
 }

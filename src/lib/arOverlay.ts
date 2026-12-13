@@ -182,7 +182,7 @@ export function drawOverlay(
   /** Повтор засчитан, рука ещё не вернулась в покой. */
   const done = reps > 0 && f?.phase === "returning";
   const { rest, max } = ov.cal;
-  const frac = ov.rule.goal ?? (ov.kind === "zone" ? (ov.rule.lo + Math.min(ov.rule.hi, 1.2)) / 2 : ov.rule.lo);
+  const frac = ov.rule.goal ?? ov.rule.lo;
   const goal = rest + frac * (max - rest);
   // Цель всегда в кадре: если по калибровке она за краем, рисуем её у края — видно, куда тянуться.
   const pad = W * 0.25;
@@ -226,9 +226,9 @@ export function drawOverlay(
   }
 
   if (ov.action === "drink") {
-    // Кольцо у рта: поднесите стакан внутрь кольца и задержите — это глоток.
+    // Кольцо стоит на личном пороге, реальный стакан не нужен.
     const m = target();
-    if (m) ring(ctx, m, Math.max(W * 0.22, -goal * W), holding, hold, done && since < 900);
+    if (m) ring(ctx, m, W * 0.22, holding, hold, done && since < 900);
     if (!hand) return;
     const glass = cupPattern(Math.ceil((1 - reps / ov.rule.reps) * 4));
     stitch(ctx, glass, hand.x - out.x * cell, hand.y, cell, [3.5, 3.5], -sign * progress * 0.5, false);
@@ -236,7 +236,7 @@ export function drawOverlay(
   }
 
   if (ov.action === "apple") {
-    // Яблоко висит на ветке на уровне плеча, на вытянутую руку вперёд: рука к камере — яблоко крупнее.
+    // Высота яблока зависит от текущего замера.
     const t = target();
     const r = W * 0.24;
     if (t) {
@@ -258,7 +258,7 @@ export function drawOverlay(
 
   if (ov.action === "leaf") {
     // Листок лежит у другого плеча; засчитали — он улетает, после покоя падает новый.
-    const t = target(0.35);
+    const t = target(ov.rule.depth);
     if (!t) return;
     if (done && since < 1000) {
       const k = since / 1000;
@@ -271,7 +271,7 @@ export function drawOverlay(
   }
 
   // belt: ремень идёт от стойки над плечом к кисти; у другого бедра — пряжка.
-  const t = target(1.2);
+  const t = target(ov.rule.depth);
   if (!t) return;
   const buckle = { x: t.x, y: Math.min(t.y, size.h - W * 0.2) };
   const A = { x: S.x - down.x * W * 0.75 + out.x * W * 0.3, y: S.y - down.y * W * 0.75 + out.y * W * 0.3 };
