@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { AnimatePresence, motion } from "framer-motion";
-import { Camera, Check, Pause, Play, X, ShieldCheck, SkipForward } from "lucide-react";
+import { Camera, Check, Pause, Play, X, ShieldCheck, SkipForward, Volume2 } from "lucide-react";
 import type { ActionId, Arm, Calibration as Cal, MovementId } from "@/types";
 import {
   EXERCISES, SCENARIOS, actionById, exerciseById, scenarioSteps, taskRule, type ScenarioConfig,
@@ -10,6 +10,7 @@ import {
 import { useGarden } from "@/hooks/useGarden";
 import type { PoseFrame, Register } from "@/hooks/usePoseDetection";
 import { useExercise } from "@/hooks/useExercise";
+import { useExerciseVoice } from "@/hooks/useExerciseVoice";
 import { measure, syntheticPose, testCalibration, type Frame, type Landmark, type Quality } from "@/services/movementAnalyzer";
 import { completeScenario, completeTask, type RewardEvent } from "@/services/rewardService";
 import { setState } from "@/services/storage";
@@ -253,6 +254,17 @@ export default function SessionPage() {
   });
   const reps = ex.frame?.reps ?? 0;
 
+  const canSpeak = step === "play" && !reward && !ex.paused && (test || (cam.status === "active" && poseStatus !== "error"));
+  const voice = useExerciseVoice(
+    `Работает ${armName(arm)} рука. Представьте предмет. Держите руку пустой. ${action.story}. Двигайтесь только без боли.`,
+    step === "play" && !reward ? `${scenario.id}:${idx}` : null,
+    canSpeak,
+  );
+  const voiceToggle = (
+    <button className="btn btn-quiet min-h-14" type="button" aria-label="Автоозвучка упражнений" aria-pressed={voice.automatic} onClick={voice.toggle}>
+      <Volume2 className="size-6" aria-hidden /> Автоозвучка: {voice.automatic ? "вкл." : "выкл."}
+    </button>
+  );
   const cameraBox = (
     <div className="grid gap-3">
       <CameraView
@@ -283,7 +295,7 @@ export default function SessionPage() {
         <h1 className={`order-last basis-full text-xl font-bold sm:order-none sm:basis-auto ${step === "play" ? "" : "max-sm:sr-only"}`}>
           {step === "play" || step === "calibrate" ? scenario.title : TITLES[step]}
         </h1>
-        <SafetyButton onOpen={ex.pause} onStop={finish} />
+        <SafetyButton onOpen={() => { voice.stop(); ex.pause(); }} onStop={finish} />
       </header>
 
       <main className="mx-auto max-w-6xl px-4 pb-10 sm:px-6">
@@ -359,6 +371,15 @@ export default function SessionPage() {
                       </div>
                     </div>
                     <div className="mt-5">
+                      {!reward && (
+                        <div className="mb-4 flex flex-wrap gap-2">
+                          <button className="btn btn-quiet min-h-14" type="button" onClick={voice.speak} disabled={!canSpeak}>
+                            <Volume2 className="size-6" aria-hidden /> Прослушать упражнение
+                          </button>
+                          {voiceToggle}
+                        </div>
+                      )}
+                      {!reward && voice.error && <p role="status" className="mb-3 text-ink-soft">{voice.error}</p>}
                       <RepChecks reps={reps} total={rule.reps} streak={ex.frame?.streak ?? 0} />
                     </div>
                     <div className="mt-5">
@@ -449,6 +470,7 @@ export default function SessionPage() {
                     </button>
                   ))}
                 </div>
+                <div className="mt-3">{voiceToggle}</div>
                 {!APPROVED && (
                   <p className="mt-6 text-base text-ink-soft">
                     Параметры стандартные. Какие движения делать, сколько повторов и как долго держать, должен подобрать ваш реабилитолог.

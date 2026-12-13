@@ -133,7 +133,7 @@ export interface ActionConfig {
 export const ACTIONS: ActionConfig[] = [
   {
     id: "drink", movement: "handToMouth", title: "Попейте воды", kind: "hold",
-    story: "Поднесите стакан ко рту и сделайте глоток", holdCue: "Глоток…",
+    story: "Поднесите пустую руку ко рту, будто держите стакан. Пить не нужно", holdCue: "Глоток…",
     reward: 4, bonus: 2, holdMs: 1000, reps: 4,
   },
   {
