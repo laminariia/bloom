@@ -14,7 +14,7 @@ import { useExerciseVoice } from "@/hooks/useExerciseVoice";
 import { measure, syntheticPose, testCalibration, type Frame, type Landmark, type Quality } from "@/services/movementAnalyzer";
 import { completeScenario, completeTask, type RewardEvent } from "@/services/rewardService";
 import { setState } from "@/services/storage";
-import { armName, qualityHint } from "@/lib/hints";
+import { armName, qualityHint, spokenInstruction } from "@/lib/hints";
 import { APPLE, BELT, CAN, LEAF, cupPattern } from "@/lib/patterns";
 import type { Overlay } from "@/lib/arOverlay";
 import { CameraView } from "@/components/CameraView";
@@ -175,7 +175,15 @@ export default function SessionPage() {
     overlay.current = step === "play" && cal ? { action: action.id, kind: action.kind, arm, cal, rule, frame: ex.frame } : null;
   });
 
+  const canSpeak = step === "play" && !reward && !ex.paused && (test || (cam.status === "active" && poseStatus !== "error"));
+  const { automatic, error: voiceError, speak, stop: stopVoice, toggle: toggleVoice } = useExerciseVoice(
+    spokenInstruction(action.id, arm),
+    step === "play" && !reward ? `${scenario.id}:${idx}` : null,
+    canSpeak,
+  );
+
   const finish = useCallback(() => {
+    stopVoice();
     release(); // на ноутбуке камера остаётся: в саду тоже можно управлять рукой
     const s = session.current;
     if (s.reps > 0 || s.tasks.length) {
@@ -191,7 +199,7 @@ export default function SessionPage() {
       }));
     }
     router.push("/");
-  }, [release, arm, test, router, scenario.id]);
+  }, [stopVoice, release, arm, test, router, scenario.id]);
 
   const play = () => {
     ex.resetReps();
@@ -254,15 +262,15 @@ export default function SessionPage() {
   });
   const reps = ex.frame?.reps ?? 0;
 
-  const canSpeak = step === "play" && !reward && !ex.paused && (test || (cam.status === "active" && poseStatus !== "error"));
-  const voice = useExerciseVoice(
-    `Работает ${armName(arm)} рука. Представьте предмет. Держите руку пустой. ${action.story}. Двигайтесь только без боли.`,
-    step === "play" && !reward ? `${scenario.id}:${idx}` : null,
-    canSpeak,
-  );
   const voiceToggle = (
-    <button className="btn btn-quiet min-h-14" type="button" aria-label="Автоозвучка упражнений" aria-pressed={voice.automatic} onClick={voice.toggle}>
-      <Volume2 className="size-6" aria-hidden /> Автоозвучка: {voice.automatic ? "вкл." : "выкл."}
+    <button
+      className={`btn min-h-14 px-4 max-sm:w-full ${automatic ? "btn-primary" : "btn-quiet"}`}
+      type="button"
+      aria-label="Автоозвучка упражнений"
+      aria-pressed={automatic}
+      onClick={toggleVoice}
+    >
+      <Volume2 className="size-6" aria-hidden /> Автоозвучка: {automatic ? "вкл." : "выкл."}
     </button>
   );
   const cameraBox = (
@@ -295,11 +303,17 @@ export default function SessionPage() {
         <h1 className={`order-last basis-full text-xl font-bold sm:order-none sm:basis-auto ${step === "play" ? "" : "max-sm:sr-only"}`}>
           {step === "play" || step === "calibrate" ? scenario.title : TITLES[step]}
         </h1>
-        <SafetyButton onOpen={() => { voice.stop(); ex.pause(); }} onStop={finish} />
+        <SafetyButton onOpen={() => { stopVoice(); ex.pause(); }} onStop={finish} />
       </header>
 
       <main className="mx-auto max-w-6xl px-4 pb-10 sm:px-6">
-        <AnimatePresence mode="wait">
+        <AnimatePresence
+          mode="wait"
+          onExitComplete={() => {
+            // После прокрутки к карточке или кнопке пропуска покажем управление озвучкой.
+            if (step === "choose" || step === "play") window.scrollTo(0, 0);
+          }}
+        >
           <motion.div
             key={step === "play" ? `play-${idx}` : step}
             initial={{ opacity: 0, y: 10 }}
@@ -358,6 +372,16 @@ export default function SessionPage() {
               </section>
             )}
 
+            {step === "play" && !reward && (
+              <div className="mb-4 flex flex-wrap items-center gap-2">
+                <button className="btn btn-quiet min-h-14 px-4 max-sm:w-full" type="button" onClick={speak} disabled={!canSpeak}>
+                  <Volume2 className="size-6" aria-hidden /> Прослушать упражнение
+                </button>
+                {voiceToggle}
+                {voiceError && <p role="status" className="basis-full text-ink-soft">{voiceError}</p>}
+              </div>
+            )}
+
             {showCamera && (
               <div className={`grid gap-5 ${step === "play" ? "md:grid-cols-[1.3fr_1fr]" : "md:grid-cols-[1.2fr_1fr]"}`}>
                 {step === "play" ? (
@@ -371,15 +395,6 @@ export default function SessionPage() {
                       </div>
                     </div>
                     <div className="mt-5">
-                      {!reward && (
-                        <div className="mb-4 flex flex-wrap gap-2">
-                          <button className="btn btn-quiet min-h-14" type="button" onClick={voice.speak} disabled={!canSpeak}>
-                            <Volume2 className="size-6" aria-hidden /> Прослушать упражнение
-                          </button>
-                          {voiceToggle}
-                        </div>
-                      )}
-                      {!reward && voice.error && <p role="status" className="mb-3 text-ink-soft">{voice.error}</p>}
                       <RepChecks reps={reps} total={rule.reps} streak={ex.frame?.streak ?? 0} />
                     </div>
                     <div className="mt-5">
@@ -441,7 +456,10 @@ export default function SessionPage() {
 
             {step === "choose" && (
               <section>
-                <h2 className="text-3xl font-bold sm:text-4xl">Какую разминку сделаем?</h2>
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <h2 className="text-3xl font-bold sm:text-4xl">Какую разминку сделаем?</h2>
+                  {voiceToggle}
+                </div>
                 <p className="mt-2 text-xl text-ink-soft">
                   Каждая разминка — несколько разных движений подряд, как обычные дела: попить воды, полить грядку, сорвать яблоко.
                 </p>
@@ -470,7 +488,6 @@ export default function SessionPage() {
                     </button>
                   ))}
                 </div>
-                <div className="mt-3">{voiceToggle}</div>
                 {!APPROVED && (
                   <p className="mt-6 text-base text-ink-soft">
                     Параметры стандартные. Какие движения делать, сколько повторов и как долго держать, должен подобрать ваш реабилитолог.

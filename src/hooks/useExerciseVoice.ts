@@ -6,9 +6,14 @@ export function useExerciseVoice(cue: string, exerciseKey: string | null, canSpe
   const [automatic, setAutomatic] = useState(false);
   const [error, setError] = useState("");
   const current = useRef<SpeechSynthesisUtterance | null>(null);
+  const pending = useRef<number | null>(null);
   const lastAutomatic = useRef<string | null>(null);
 
   const stop = useCallback(() => {
+    if (pending.current !== null) {
+      window.clearTimeout(pending.current);
+      pending.current = null;
+    }
     if (!current.current) return;
     current.current = null;
     window.speechSynthesis.cancel();
@@ -32,7 +37,7 @@ export function useExerciseVoice(cue: string, exerciseKey: string | null, canSpe
     const line = new window.SpeechSynthesisUtterance(cue);
     line.voice = voice;
     line.lang = "ru-RU";
-    line.rate = 0.9;
+    line.rate = 1;
     const done = () => {
       if (current.current === line) current.current = null;
     };
@@ -58,20 +63,18 @@ export function useExerciseVoice(cue: string, exerciseKey: string | null, canSpe
   }, [automatic, stop]);
 
   useEffect(() => {
-    if (!exerciseKey) lastAutomatic.current = null;
-    if (!canSpeak) {
-      stop();
-      return;
-    }
+    if (!automatic || !exerciseKey) lastAutomatic.current = null;
+    if (!canSpeak) return;
     if (automatic && exerciseKey && lastAutomatic.current !== exerciseKey) {
-      lastAutomatic.current = exerciseKey;
       // Wait for the new exercise to render; do not announce on every camera frame.
-      const timer = window.setTimeout(speak, 0);
-      return () => {
-        window.clearTimeout(timer);
-        stop();
-      };
+      pending.current = window.setTimeout(() => {
+        pending.current = null;
+        lastAutomatic.current = exerciseKey;
+        speak();
+      }, 0);
     }
+    // A manual replay also belongs to this step, including when auto-play is off.
+    return stop;
   }, [automatic, canSpeak, exerciseKey, speak, stop]);
 
   useEffect(() => {
