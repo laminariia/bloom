@@ -25,6 +25,23 @@ type Pt = { x: number; y: number };
 const SOIL = ["DdDDdDDdDDdD", "dDDdDDDdDDdD"];
 const SPROUT = [".g.g.", "gGgGg", "..G.."];
 
+/** The soil and particle paths share one landing point, even when a target is near a frame edge. */
+export function wateringBed(target: Pt, size: { w: number; h: number }, cell: number): Pt {
+  const half = Math.min(size.w / 2, cell * (SOIL[0].length / 2 + 0.2));
+  return { x: Math.max(half, Math.min(size.w - half, target.x)), y: size.h - cell * 2.2 };
+}
+
+export function wateringDrop(tip: Pt, bed: Pt, phase: number, spread: number): Pt {
+  const t = Math.min(1, Math.max(0, phase));
+  const endX = bed.x + spread;
+  // A soft arc: water starts gently, then accelerates towards the patch.
+  return {
+    x: tip.x + (endX - tip.x) * t * (0.55 + 0.45 * t),
+    y: tip.y + (bed.y - tip.y) * t * t,
+  };
+}
+
+
 /**
  * Вышивка на холсте: каждая клетка — крестик цвета мулине с тёмной подложкой, чтобы читался
  * на любом видео. (cx, cy) — точка привязки, anchor — клетка схемы, которая в ней окажется.
@@ -201,24 +218,24 @@ export function drawOverlay(
 
   if (ov.action === "water") {
     // Лейка висит в кисти за ручку; поднимаете руку — носик наклоняется над грядкой.
-    const bed = target();
-    if (bed) {
-      ring(ctx, bed, W * 0.3, holding, hold, done && since < 900);
-      const bx = bed.x, by = size.h - cell * 2.2;
-      stitch(ctx, SOIL, bx, by, cell, [6, 1]);
-      for (let i = 0; i < reps; i++) stitch(ctx, SPROUT, bx + (i - (ov.rule.reps - 1) / 2) * cell * 3.4, by - cell * 1.2, cell, [2.5, 2.5]);
+    const guide = target();
+    const bed = guide ? wateringBed(guide, size, cell) : null;
+    if (guide && bed) {
+      ring(ctx, guide, W * 0.3, holding, hold, done && since < 900);
+      stitch(ctx, SOIL, bed.x, bed.y, cell, [6, 1]);
+      for (let i = 0; i < reps; i++) stitch(ctx, SPROUT, bed.x + (i - (ov.rule.reps - 1) / 2) * cell * 3.4, bed.y - cell * 1.2, cell, [2.5, 2.5]);
     }
     if (!hand) return;
     const angle = sign * progress * 0.7;
     stitch(ctx, CAN, hand.x, hand.y, cell, [3.5, 0.4], angle, flip);
-    if (holding) {
-      const tip = cellAt(hand.x, hand.y, cell, [3.5, 0.4], angle, flip, 9.6, 1);
-      const bottom = size.h - cell * 3;
+    if (holding && bed) {
+      const tip = cellAt(hand.x, hand.y, cell, [3.5, 0.4], angle, flip, 9, 1);
       ctx.fillStyle = FLOSS.w;
-      for (let i = 0; i < 7; i++) {
-        const k = (now / 650 + i / 7) % 1;
+      for (let i = 0; i < 10; i++) {
+        const k = (now / 590 + i / 10) % 1;
+        const p = wateringDrop(tip, bed, k, (i % 3 - 1) * cell * 0.65);
         ctx.beginPath();
-        ctx.arc(tip.x + out.x * W * 0.18 * k, tip.y + (bottom - tip.y) * k * k, cell * 0.45, 0, Math.PI * 2);
+        ctx.arc(p.x, p.y, cell * (0.26 + 0.11 * k), 0, Math.PI * 2);
         ctx.fill();
       }
     }
