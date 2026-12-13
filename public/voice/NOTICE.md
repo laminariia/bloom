@@ -1,0 +1,3 @@
+# Bloom Russian audio
+
+These fixed prompts are AI-generated, not a human recording. Generated with Silero Team's MIT-licensed [V5 CIS Base model](https://github.com/snakers4/silero-models#v5-cis-base-models), [v5_cis_base_nostress.jit](https://models.silero.ai/models/tts/ru/v5_cis_base_nostress.jit), speaker ru_oksana. The renderer pins the model checksum. Rebuild with `python scripts/render-voice.py MODEL OUTPUT` (PyTorch, NumPy and FFmpeg). The application contains only the rendered clips packed as `ru.json` (version 1; base64 MP3 values keyed by prompt). It does not ship or run the model, and fetches one invariant audio pack instead of URLs identifying the selected exercise or arm.

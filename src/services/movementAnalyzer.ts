@@ -46,8 +46,10 @@ const sideIdx = (arm: Arm) =>
     ? { s: LM.leftShoulder, o: LM.rightShoulder, e: LM.leftElbow, w: LM.leftWrist }
     : { s: LM.rightShoulder, o: LM.leftShoulder, e: LM.rightElbow, w: LM.rightWrist };
 
-const inFrame = (p: Landmark) => p.x > -0.02 && p.x < 1.02 && p.y > -0.02 && p.y < 1.02;
-const seen = (p: Landmark | undefined, min: number) => !!p && (p.visibility ?? 1) >= min;
+const inFrame = (p: Landmark) => p.x >= 0 && p.x <= 1 && p.y >= 0 && p.y <= 1;
+const seen = (p: Landmark | undefined, min: number) =>
+  !!p && Number.isFinite(p.x) && Number.isFinite(p.y) && p.visibility !== undefined &&
+  p.visibility >= min && p.visibility <= 1;
 
 /**
  * Система координат корпуса: o — наружу от второго плеча, d — вниз перпендикулярно линии плеч,
@@ -55,20 +57,22 @@ const seen = (p: Landmark | undefined, min: number) => !!p && (p.visibility ?? 1
  * aspect = ширина/высота видео (нормированные x и y имеют разный масштаб).
  */
 function torso(lms: Landmark[] | null | undefined, arm: Arm, aspect: number, min: number) {
-  if (!lms || lms.length < 17) return { q: "no-person" as Quality };
+  if (!lms || lms.length < 17 || !Number.isFinite(aspect) || aspect <= 0) return { q: "no-person" as const };
   const { s, o } = sideIdx(arm);
   const sA = lms[s], sB = lms[o];
-  if (!seen(sA, min) || !seen(sB, min)) return { q: "no-person" as Quality };
+  if (!seen(sA, min) || !seen(sB, min)) return { q: "no-person" as const };
+  if (!inFrame(sA) || !inFrame(sB)) return { q: "out-of-frame" as const };
   const sx = (sB.x - sA.x) * aspect, sy = sB.y - sA.y;
   const W = Math.hypot(sx, sy);
-  if (W < 1e-3) return { q: "no-person" as Quality };
+  // Слишком узкая или повёрнутая проекция даёт ненадёжный масштаб.
+  if (W < 0.08 || Math.abs(sx) < 0.7 * W) return { q: "unstable" as const };
   const ox = -sx / W, oy = -sy / W;
   // В несзеркаленном кадре левое плечо человека справа (больше x).
-  if ((arm === "left" && ox <= 0) || (arm === "right" && ox >= 0)) return { q: "swapped" as Quality };
+  if ((arm === "left" && ox <= 0) || (arm === "right" && ox >= 0)) return { q: "swapped" as const };
   let dx = -oy, dy = ox;
   if (dy < 0) { dx = -dx; dy = -dy; }
   const vec = (p: Landmark) => ({ x: (p.x - sA.x) * aspect, y: p.y - sA.y });
-  return { q: "ok" as Quality, sA, sB, W, o: { x: ox, y: oy }, d: { x: dx, y: dy }, vec };
+  return { q: "ok" as const, sA, sB, W, o: { x: ox, y: oy }, d: { x: dx, y: dy }, vec };
 }
 
 const dot = (a: { x: number; y: number }, b: { x: number; y: number }) => a.x * b.x + a.y * b.y;
@@ -91,26 +95,32 @@ export function measure(
   min: number,
   ref?: Landmark[] | null,
 ): Measure {
-  const t = torso(ref ?? lms, arm, aspect, min);
-  if (t.q !== "ok" || !lms || !("W" in t)) return { value: null, quality: t.q };
+  if (!lms) return { value: null, quality: "no-person" };
+  const live = torso(lms, arm, aspect, min);
+  if (live.q !== "ok") return { value: null, quality: live.q };
+  const t = ref ? torso(ref, arm, aspect, min) : live;
+  if (t.q !== "ok") return { value: null, quality: t.q };
   const { e, w } = sideIdx(arm);
-  const W = t.W!;
+  const W = t.W;
+  if (ref) {
+    const shiftX = (live.sA.x + live.sB.x - t.sA.x - t.sB.x) * aspect / 2;
+    const shiftY = (live.sA.y + live.sB.y - t.sA.y - t.sB.y) / 2;
+    if (Math.abs(live.W / W - 1) > 0.32 || Math.hypot(shiftX, shiftY) > 0.32 * W || dot(live.o, t.o) < 0.85)
+      return { value: null, quality: "unstable" };
+  }
+  const el = lms[e], wr = lms[w];
+  if (!seen(el, min) || !seen(wr, min)) return { value: null, quality: "arm-hidden" };
+  if (!inFrame(el) || !inFrame(wr)) return { value: null, quality: "out-of-frame" };
 
   if (movement === "abduction") {
-    const el = lms[e];
-    if (!seen(el, min)) return { value: null, quality: "arm-hidden" };
-    if (![t.sA!, t.sB!, el].every(inFrame)) return { value: null, quality: "out-of-frame" };
-    const u = t.vec!(el);
+    const u = t.vec(el);
     if (Math.hypot(u.x, u.y) < 0.3 * W) return { value: null, quality: "facing" };
-    const deg = (Math.atan2(dot(u, t.o!), dot(u, t.d!)) * 180) / Math.PI;
+    const deg = (Math.atan2(dot(u, t.o), dot(u, t.d)) * 180) / Math.PI;
     return { value: Math.max(-30, Math.min(180, deg)), quality: "ok" };
   }
 
-  const wr = lms[w];
-  if (!seen(wr, min)) return { value: null, quality: "arm-hidden" };
-  if (![t.sA!, t.sB!, wr].every(inFrame)) return { value: null, quality: "out-of-frame" };
-  const u = t.vec!(wr);
-  const hand = { x: dot(u, t.o!) / W, y: dot(u, t.d!) / W };
+  const u = t.vec(wr);
+  const hand = { x: dot(u, t.o) / W, y: dot(u, t.d) / W };
 
   if (movement === "flexion") {
     // Рука уходит в сторону (отведение), а не вперёд: не засчитываем и подсказываем.
@@ -120,8 +130,8 @@ export function measure(
 
   if (movement === "handToMouth") {
     const mL = lms[LM.mouthLeft], mR = lms[LM.mouthRight];
-    if (!seen(mL, min) || !seen(mR, min)) return { value: null, quality: "face-hidden" };
-    const m = t.vec!({ x: (mL.x + mR.x) / 2, y: (mL.y + mR.y) / 2 });
+    if (!seen(mL, min) || !seen(mR, min) || !inFrame(mL) || !inFrame(mR)) return { value: null, quality: "face-hidden" };
+    const m = t.vec({ x: (mL.x + mR.x) / 2, y: (mL.y + mR.y) / 2 });
     return { value: -Math.hypot(u.x - m.x, u.y - m.y) / W, quality: "ok", hand };
   }
 
@@ -144,8 +154,8 @@ export function targetPoint(
   depth = 0.3,
 ): { x: number; y: number } | null {
   const t = torso(lms, arm, aspect, 0.3);
-  if (t.q !== "ok" || !("W" in t)) return null;
-  const W = t.W!, o = t.o!, d = t.d!;
+  if (t.q !== "ok" || !lms || !Number.isFinite(value)) return null;
+  const W = t.W, o = t.o, d = t.d;
   const at = (k: number, m: number) => ({ x: k * o.x + m * d.x, y: k * o.y + m * d.y });
   let u: { x: number; y: number };
   if (movement === "abduction") {
@@ -154,13 +164,18 @@ export function targetPoint(
   } else if (movement === "flexion") {
     u = at(0, -value * W); // прямо перед плечом, на нужной высоте: туда в кадре приходит вытянутая вперёд кисть
   } else if (movement === "handToMouth") {
-    const mL = lms![LM.mouthLeft], mR = lms![LM.mouthRight];
-    if (!mL || !mR) return null;
-    return { x: (mL.x + mR.x) / 2, y: (mL.y + mR.y) / 2 };
+    // Цель лежит на пути от кисти в покое ко рту. Самого рта достигать не нужно.
+    const mL = lms[LM.mouthLeft], mR = lms[LM.mouthRight], wrist = lms[sideIdx(arm).w];
+    if (!seen(mL, 0.3) || !seen(mR, 0.3) || !seen(wrist, 0.3)) return null;
+    const x = (mL.x + mR.x) / 2, y = (mL.y + mR.y) / 2;
+    const dist = Math.hypot((wrist.x - x) * aspect, wrist.y - y);
+    if (dist === 0) return null;
+    const k = -value * W / dist;
+    return { x: x + k * (wrist.x - x), y: y + k * (wrist.y - y) };
   } else {
     u = at(-value * W, depth * W);
   }
-  return { x: t.sA!.x + u.x / aspect, y: t.sA!.y + u.y };
+  return { x: t.sA.x + u.x / aspect, y: t.sA.y + u.y };
 }
 
 /** Замер отведения в градусах (для проверки положения и обратной совместимости). */
@@ -191,10 +206,12 @@ export interface Frame {
 
 /** Сколько рука может «выскочить» из цели, не обрывая удержание. */
 const HOLD_GRACE_MS = 300;
+/** После пропуска кадров нельзя подтвердить непрерывность удержания. */
+export const MAX_FRAME_GAP_MS = 320;
 
 /**
  * Конечный автомат повторений: покой → подъём → удержание в цели → засчитано → возврат в покой.
- * Цель — от rule.lo до rule.hi доли диапазона («окошко» сверху ограничено, обычная цель — нет),
+ * Цель — от rule.lo до rule.hi доли комфортного диапазона,
  * и, если задано rule.box, кисть в нужном месте относительно плеча.
  * Следующее повторение возможно только после возврата в покой, поэтому одно движение
  * не засчитывается дважды. Потеря трекинга или выход из цели сбрасывает удержание;
@@ -204,10 +221,12 @@ const HOLD_GRACE_MS = 300;
 export class MovementAnalyzer {
   private ema: number | null = null;
   private armed = false;
-  private holdStart: number | null = null;
-  private lastIn = 0;
+  private lastAt: number | null = null;
+  private lastIn: number | null = null;
+  private heldMs = 0;
   private broken = false;
-  private outliers = 0;
+  private raw: number | null = null;
+  private candidate: number | null = null;
   private paused = false;
   private ref: Landmark[] | null = null;
   reps = 0;
@@ -223,11 +242,21 @@ export class MovementAnalyzer {
     this.cal = cal;
   }
 
-  pause() { this.paused = true; this.holdStart = null; this.armed = false; }
+  private forgetAttempt() {
+    this.lastAt = this.lastIn = this.ema = this.raw = this.candidate = null;
+    this.heldMs = 0;
+    this.armed = this.broken = false;
+    this.ref = null;
+  }
+  private lost(quality: Quality) {
+    this.forgetAttempt();
+    return this.frame({ quality, phase: "lost" });
+  }
+  pause() { this.paused = true; this.forgetAttempt(); }
   resume() { this.paused = false; }
   resetReps() {
     this.reps = 0; this.streak = 0; this.clean = true;
-    this.armed = false; this.holdStart = null; this.broken = false;
+    this.forgetAttempt();
   }
 
   private frame(p: Partial<Frame>): Frame {
@@ -239,8 +268,9 @@ export class MovementAnalyzer {
 
   /** Удержание оборвалось до засчитывания. */
   private breakHold() {
-    if (this.holdStart !== null) this.broken = true;
-    this.holdStart = null;
+    if (this.lastIn !== null) this.broken = true;
+    this.lastIn = null;
+    this.heldMs = 0;
   }
 
   private progressOf(v: number) {
@@ -251,67 +281,77 @@ export class MovementAnalyzer {
   update(lms: Landmark[] | null | undefined, t: number, aspect: number): Frame {
     if (this.paused) return this.frame({ phase: "paused" });
     const min = this.cfg.minVisibility;
-    // Человек сдвинулся (пересел, наклонился) — старая поза покоя больше не годится.
-    if (this.ref && lms && seen(lms[LM.leftShoulder], min) && seen(lms[LM.rightShoulder], min)) {
-      const a = this.ref, mid = (l: Landmark[]) => ({
-        x: ((l[LM.leftShoulder].x + l[LM.rightShoulder].x) / 2) * aspect, y: (l[LM.leftShoulder].y + l[LM.rightShoulder].y) / 2,
-      });
-      const W = Math.hypot((a[LM.leftShoulder].x - a[LM.rightShoulder].x) * aspect, a[LM.leftShoulder].y - a[LM.rightShoulder].y);
-      const p = mid(lms), q = mid(a);
-      if (Math.hypot(p.x - q.x, p.y - q.y) > 0.6 * W) this.ref = null;
-    }
+    const previous = this.lastAt;
+    const dt = previous === null ? 0 : t - previous;
+    if (!calibrationOk(this.cal, this.cfg) || !Number.isFinite(t) ||
+      (previous !== null && (dt <= 0 || dt > MAX_FRAME_GAP_MS))) return this.lost("unstable");
+    this.lastAt = t;
     const m = measure(this.cal.movement, lms, this.cal.arm, aspect, min, this.ref);
+    if (m.quality !== "ok" || m.value === null) return this.lost(m.quality);
 
-    if (m.quality !== "ok" || m.value === null) {
-      this.breakHold();
+    // Сглаживание не должно скрывать выход за комфортный предел. Нужен новый покой.
+    if (m.value > this.cal.max) {
       this.armed = false;
-      this.ema = null;
-      this.outliers = 0;
-      return this.frame({ quality: m.quality, phase: "lost", value: null });
+      this.breakHold();
+      this.raw = this.ema = m.value;
+      this.candidate = null;
+      return this.frame({ phase: "over", progress: this.progressOf(m.value) });
     }
 
-    if (this.ema !== null && Math.abs(m.value - this.ema) > this.cfg.maxJump && this.outliers < 3) {
-      this.outliers++;
+    // Резкий скачок должен подтвердиться соседним замером. Фильтр может отставать от кисти.
+    if (this.raw !== null && Math.abs(m.value - this.raw) > this.cfg.maxJump &&
+      (this.candidate === null || Math.abs(m.value - this.candidate) > this.cfg.maxJump / 4)) {
+      this.candidate = m.value;
       this.breakHold();
-      return this.frame({ quality: "unstable", phase: "lost" });
+      return this.frame({ quality: "unstable", phase: "lost", value: null });
     }
-    this.outliers = 0;
+    this.candidate = null;
+    this.raw = m.value;
     this.ema = this.ema === null ? m.value : this.ema + this.cfg.smoothing * (m.value - this.ema);
 
     const { lo, hi, holdMs, returnFraction, box } = this.rule;
     const progress = this.progressOf(this.ema);
-    if (progress <= returnFraction && seen(lms![LM.leftShoulder], min) && seen(lms![LM.rightShoulder], min)) this.ref = lms!;
+    const rawProgress = this.progressOf(m.value);
+    const atRest = progress <= returnFraction && rawProgress <= returnFraction;
+    if (atRest) this.ref = lms!;
     const inside = (v: number, r?: [number, number]) => !r || (v >= r[0] && v <= r[1]);
-    const inBox = !box || !m.hand || (inside(m.hand.x, box.x) && inside(m.hand.y, box.y));
+    const inBox = !box || (m.hand && inside(m.hand.x, box.x) && inside(m.hand.y, box.y));
     const other = measure(this.cal.movement, lms, this.cal.arm === "left" ? "right" : "left", aspect, this.cfg.minVisibility);
     const otherArmActive =
       progress < returnFraction && other.value !== null && this.progressOf(other.value) > Math.max(0.6, lo);
 
-    if (progress <= returnFraction && !this.armed) { this.armed = true; this.broken = false; }
+    if (atRest && !this.armed) { this.armed = true; this.broken = false; }
 
     let phase: Phase;
     let hold = 0;
     let counted = false;
-    if (this.armed && progress >= lo && progress <= hi && inBox) {
+    const inTarget = progress >= lo && progress <= hi && rawProgress >= lo && rawProgress <= hi && inBox;
+    if (this.lastIn !== null && previous !== this.lastIn && t - this.lastIn >= HOLD_GRACE_MS) this.breakHold();
+    if (this.armed && inTarget) {
+      // Наклон корпуса с неподвижной рукой не должен имитировать достижение цели.
+      const live = measure(this.cal.movement, lms, this.cal.arm, aspect, min);
+      if (live.value === null) return this.lost(live.quality);
+      if (this.progressOf(live.value) <= returnFraction || live.value > this.cal.max) return this.lost("unstable");
+      if (this.lastIn !== null && this.lastIn === previous) this.heldMs += dt;
       this.lastIn = t;
-      this.holdStart ??= t;
-      hold = Math.min(1, (t - this.holdStart) / holdMs);
+      hold = Math.min(1, this.heldMs / holdMs);
       phase = "holding";
       if (hold >= 1) {
         this.reps++;
         if (this.broken) { this.streak = 0; this.clean = false; } else this.streak++;
         counted = true;
         this.armed = false;
-        this.holdStart = null;
+        this.lastIn = null;
+        this.heldMs = 0;
         phase = "returning";
       }
-    } else if (this.armed && this.holdStart !== null && t - this.lastIn < HOLD_GRACE_MS) {
-      // Короткое дрожание у края цели (или шум распознавания) не обрывает удержание.
-      hold = Math.min(0.99, (t - this.holdStart) / holdMs);
+    } else if (this.armed && !atRest && rawProgress <= hi && this.lastIn !== null && t - this.lastIn < HOLD_GRACE_MS) {
+      // Короткое дрожание у нижнего края приостанавливает замер, время вне цели не начисляется.
+      hold = this.heldMs / holdMs;
       phase = "holding";
     } else {
       this.breakHold();
-      phase = !this.armed ? "returning" : progress > hi ? "over" : progress > returnFraction ? "raising" : "rest";
+      phase = !this.armed ? "returning" : Math.max(progress, rawProgress) > hi ? "over" : progress > returnFraction ? "raising" : "rest";
     }
     return this.frame({ phase, progress, hold, counted, otherArmActive });
   }
@@ -344,7 +384,8 @@ export function syntheticPose(movement: MovementId, arm: Arm, amount: number): L
   } else if (movement === "flexion") {
     wrist = lerp(rest, { x: s.x + out * 0.03, y: s.y }, amount);
   } else if (movement === "handToMouth") {
-    wrist = lerp(rest, { x: 0.5 + out * 0.03, y: 0.3 }, amount);
+    // Даже на тестовых 120% кисть ещё не прошла мимо рта, замер монотонен.
+    wrist = lerp(rest, { x: 0.5, y: 0.29 }, amount / 1.2);
   } else {
     wrist = lerp(rest, { x: o.x, y: o.y + 0.04 }, amount);
   }
@@ -353,40 +394,125 @@ export function syntheticPose(movement: MovementId, arm: Arm, amount: number): L
   return lms;
 }
 
-const median = (a: number[]) => {
-  const s = [...a].sort((x, y) => x - y);
-  return s.length ? s[Math.floor(s.length / 2)] : NaN;
-};
-const percentile = (a: number[], p: number) => {
-  const s = [...a].sort((x, y) => x - y);
-  return s.length ? s[Math.min(s.length - 1, Math.floor(s.length * p))] : NaN;
-};
+/** Границы измерителя, не нормативы амплитуды. */
+export function isPlausibleValue(movement: MovementId, value: number): boolean {
+  if (!Number.isFinite(value)) return false;
+  switch (movement) {
+    case "abduction": return value >= -30 && value <= 180;
+    case "handToMouth": return value >= -4 && value <= 0;
+    case "flexion":
+    case "crossReach": return Math.abs(value) <= 4;
+    default: return false;
+  }
+}
 
-/** Калибровка из замеров: покой — медиана, максимум — 90-й перцентиль удержания. */
+/** Отсекаем одиночные пики с обоих концов, но не принимаем разброс или дрейф за удержание. */
+function stableCenter(samples: number[], cfg: ExerciseConfig): number | null {
+  if (samples.length < 10 || !samples.every(v => isPlausibleValue(cfg.id, v))) return null;
+  const sorted = [...samples].sort((a, b) => a - b);
+  const trim = Math.floor(samples.length / 10);
+  if (sorted[sorted.length - 1 - trim] - sorted[trim] > cfg.minCalibrationRange * 0.4) return null;
+  const mid = Math.floor(sorted.length / 2);
+  return (sorted[mid] + sorted[sorted.length - 1 - mid]) / 2;
+}
+
+/** Для обоих положений берём медиану устойчивого интервала, не максимум отдельных кадров. */
 export function calibrationFromSamples(
   arm: Arm,
   rest: number[],
   max: number[],
   cfg: ExerciseConfig,
 ): Calibration | null {
-  if (rest.length < 10 || max.length < 10) return null;
-  const r = median(rest);
-  const m = percentile(max, 0.9);
+  const r = stableCenter(rest, cfg);
+  const m = stableCenter(max, cfg);
+  if (r === null || m === null) return null;
   const cal = { arm, movement: cfg.id, rest: r, max: m, date: new Date().toISOString() };
   return calibrationOk(cal, cfg) ? cal : null;
 }
 
-/**
- * Правдоподобна ли калибровка. Для подъёма вперёд покой — кисть заметно ниже плеча:
- * если рука лежала на колене или подлокотнике, цель окажется не там и повторы не засчитаются.
- */
 export function calibrationOk(c: Calibration, cfg: ExerciseConfig) {
-  if (!(c.max - c.rest >= cfg.minCalibrationRange)) return false;
-  return c.movement !== "flexion" || c.rest <= -0.9;
+  return c.movement === cfg.id && (c.arm === "left" || c.arm === "right") &&
+    isPlausibleValue(cfg.id, c.rest) && isPlausibleValue(cfg.id, c.max) &&
+    c.max - c.rest >= cfg.minCalibrationRange;
+}
+
+const WINDOW_MS = 1500;
+export interface CalibrationStatus {
+  step: "rest" | "max" | "failed" | "done";
+  progress: number;
+  quality: Quality;
+  calibration: Calibration | null;
+}
+
+/**
+ * Одна попытка. Сохраняем только скалярные замеры окна, без кадров и точек позы.
+ * Между этапами можно отдыхать сколько угодно. Потеря видимости внутри окна
+ * прерывает попытку. Повтор запускается новым экземпляром по выбору человека.
+ */
+export class CalibrationCapture {
+  private cfg: ExerciseConfig;
+  private arm: Arm;
+  private status: CalibrationStatus = { step: "rest", progress: 0, quality: "ok", calibration: null };
+  private samples: { t: number; value: number; depth: number }[] = [];
+  private start: number | null = null;
+  private rest = 0;
+  private restDepth = 0;
+
+  constructor(cfg: ExerciseConfig, arm: Arm) {
+    this.cfg = cfg;
+    this.arm = arm;
+  }
+
+  private transition(step: CalibrationStatus["step"], quality: Quality = "ok", calibration: Calibration | null = null) {
+    this.samples = [];
+    this.start = null;
+    this.status = { step, quality, progress: step === "done" ? 1 : 0, calibration };
+    return this.status;
+  }
+
+  update(landmarks: Landmark[] | null, t: number, aspect: number): CalibrationStatus {
+    const { step } = this.status;
+    if (step === "done" || step === "failed") return this.status;
+    const last = this.samples.at(-1);
+    if (!Number.isFinite(t) || (last && (t <= last.t || t - last.t > MAX_FRAME_GAP_MS))) {
+      return this.transition("failed", "unstable");
+    }
+    const m = measure(this.cfg.id, landmarks, this.arm, aspect, this.cfg.minVisibility);
+    if (m.value === null || m.quality !== "ok") return this.transition(last ? "failed" : step, m.quality);
+    if (!isPlausibleValue(this.cfg.id, m.value)) return this.transition("failed", "unstable");
+    // Пока рука ещё в покое, можно не спешить с движением.
+    if (step === "max" && !last && Math.abs(m.value - this.rest) < this.cfg.minCalibrationRange / 2)
+      return this.transition(step);
+    this.start ??= t;
+    this.samples.push({ t, value: m.value, depth: m.hand?.y ?? 0 });
+    while (this.samples.length > 1 && t - this.samples[1].t >= WINDOW_MS) this.samples.shift();
+    const elapsed = t - this.samples[0].t;
+    if (elapsed < WINDOW_MS) return { ...this.status, quality: "ok", progress: elapsed / WINDOW_MS };
+    const center = stableCenter(this.samples.map(s => s.value), this.cfg);
+    const depth = this.cfg.id === "crossReach" ? stableCenter(this.samples.map(s => s.depth), this.cfg) : 0;
+    if (center === null || depth === null) {
+      // Окно сначала может захватить движение по пути к пределу. Не продлеваем попытку бесконечно.
+      if (step === "max" && t - this.start < 2 * WINDOW_MS)
+        return { ...this.status, quality: "unstable", progress: 0 };
+      return this.transition("failed", "unstable");
+    }
+    if (step === "rest") {
+      this.rest = center;
+      this.restDepth = depth;
+      return this.transition("max");
+    }
+    const cal: Calibration = { arm: this.arm, movement: this.cfg.id, date: new Date().toISOString(), rest: this.rest, max: center };
+    if (!calibrationOk(cal, this.cfg)) return this.transition("failed", "unstable");
+    if (this.cfg.id === "crossReach") cal.depth = { rest: this.restDepth, max: depth };
+    return this.transition("done", "ok", cal);
+  }
 }
 
 /** Калибровка тестового режима: из искусственных поз, без камеры. */
 export function testCalibration(movement: MovementId, arm: Arm): Calibration {
-  const at = (k: number) => measure(movement, syntheticPose(movement, arm, k), arm, 1, 0).value ?? 0;
-  return { arm, movement, rest: at(0), max: at(1), date: "" };
+  const at = (k: number) => measure(movement, syntheticPose(movement, arm, k), arm, 1, 0);
+  const rest = at(0), max = at(1);
+  const c: Calibration = { arm, movement, rest: rest.value!, max: max.value!, date: "" };
+  if (movement === "crossReach") c.depth = { rest: rest.hand!.y, max: max.hand!.y };
+  return c;
 }

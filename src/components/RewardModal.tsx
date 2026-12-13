@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import { motion } from "framer-motion";
 import { Check } from "lucide-react";
 import type { GardenState } from "@/types";
@@ -18,31 +18,17 @@ interface Props {
   more: string;
   onMore: () => void;
   onFinish: () => void;
-  /** Передышка, после которой главная кнопка нажмётся сама (человек стоит далеко от экрана). */
-  autoMs?: number;
 }
 
 /** Награда за шаг или за всю разминку: капли и что изменилось в саду. Изменение довышивается на глазах. */
-export function RewardModal({ event, garden, title, done, more, onMore, onFinish, autoMs }: Props) {
+export function RewardModal({ event, garden, title, done, more, onMore, onFinish }: Props) {
   const first = useRef<HTMLButtonElement>(null);
   useEffect(() => first.current?.focus(), []);
-  const moreRef = useRef(onMore);
-  useEffect(() => { moreRef.current = onMore; });
-  const [left, setLeft] = useState(autoMs ? Math.ceil(autoMs / 1000) : 0);
-  useEffect(() => {
-    if (!autoMs) return;
-    const end = performance.now() + autoMs;
-    const id = setInterval(() => {
-      const s = Math.ceil((end - performance.now()) / 1000);
-      if (s <= 0) { clearInterval(id); moreRef.current(); } else setLeft(s);
-    }, 250);
-    return () => clearInterval(id);
-  }, [autoMs]);
   const plot = event.plotId !== null ? garden.plots.find((p) => p.id === event.plotId) : null;
 
   return (
     <motion.div
-      className="fixed inset-0 z-50 grid place-items-center bg-ink/35 p-4"
+      className="fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-ink/35 p-4"
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
     >
@@ -95,15 +81,11 @@ export function RewardModal({ event, garden, title, done, more, onMore, onFinish
             animate={{ opacity: 1, y: 0 }}
             transition={{ delay: 0.7 }}
           >
-            Из них {event.bonus} — за ровную серию, без единого срыва
+            Из них {event.bonus} — за серию в игре
           </motion.p>
         )}
-        {autoMs && (
-          <p className="mt-6 rounded-2xl bg-sun-soft px-4 py-3 text-xl font-semibold" role="status">
-            Отдохните. Следующее начнётся само через <span className="tabular">{left}</span> с
-          </p>
-        )}
-        <div className={`${autoMs ? "mt-4" : "mt-7"} grid gap-3`}>
+        <p className="mt-5 text-lg">Отдохните. Продолжайте, когда будете готовы.</p>
+        <div className="mt-4 grid gap-3">
           <button ref={first} className="btn btn-primary" onClick={onMore}>
             {more}
           </button>

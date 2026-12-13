@@ -30,7 +30,7 @@ export interface ExerciseConfig {
   minVisibility: number;
   /** Коэффициент сглаживания EMA (0..1, меньше — плавнее). */
   smoothing: number;
-  /** Минимальный размах калибровки в единицах замера: меньше — калибровку повторить. */
+  /** Минимальный различимый сигнал в единицах замера. Это не требование тянуться дальше. */
   minCalibrationRange: number;
   /** Скачок замера за кадр, который считается выбросом распознавания. */
   maxJump: number;
@@ -56,7 +56,7 @@ export const EXERCISES: ExerciseConfig[] = [
     title: "Рука в сторону",
     steps: "в сторону, задержать, вниз",
     instruction: "Медленно отведите руку в сторону, задержите и опустите",
-    calibrateMax: "Отведите руку в сторону настолько, насколько удобно и не больно. Задержите на 3 секунды.",
+    calibrateMax: "Медленно отведите руку в сторону. Остановитесь там, где удобно и нет боли.",
     minCalibrationRange: 12, // градусы
     maxJump: 45,
   },
@@ -66,7 +66,7 @@ export const EXERCISES: ExerciseConfig[] = [
     title: "Рука вперёд",
     steps: "вперёд перед собой, задержать, вниз",
     instruction: "Медленно поднимите прямую руку вперёд перед собой, задержите и опустите",
-    calibrateMax: "Поднимите руку вперёд перед собой настолько, насколько удобно и не больно. Задержите на 3 секунды.",
+    calibrateMax: "Медленно поднимите руку вперёд. Остановитесь там, где удобно и нет боли.",
     minCalibrationRange: 0.35, // ширины плеч
     maxJump: 0.8,
   },
@@ -75,18 +75,18 @@ export const EXERCISES: ExerciseConfig[] = [
     id: "handToMouth",
     title: "Рука ко рту",
     steps: "согнуть локоть, кисть ко рту, вниз",
-    instruction: "Согните руку и поднесите кисть ко рту, как будто пьёте из чашки. Задержите и опустите",
-    calibrateMax: "Поднесите кисть ко рту так близко, как удобно и не больно. Задержите на 3 секунды.",
+    instruction: "Согните локоть и направьте пустую кисть ко рту. Задержите и опустите руку. Пить не нужно.",
+    calibrateMax: "Согните локоть, направьте пустую кисть ко рту. Остановитесь там, где удобно и нет боли.",
     minCalibrationRange: 0.4,
     maxJump: 0.8,
   },
   {
     ...BASE,
     id: "crossReach",
-    title: "К другому плечу",
-    steps: "через грудь к другому плечу, задержать, вниз",
-    instruction: "Дотянитесь кистью до другого плеча через грудь, задержите и опустите",
-    calibrateMax: "Дотянитесь кистью к другому плечу настолько, насколько удобно и не больно. Задержите на 3 секунды.",
+    title: "Рука через грудь",
+    steps: "через грудь и обратно",
+    instruction: "Направьте кисть через грудь к другому плечу, задержите и опустите руку.",
+    calibrateMax: "Направьте кисть через грудь к другому плечу. Остановитесь там, где удобно и нет боли.",
     minCalibrationRange: 0.3,
     maxJump: 1.5,
     smoothing: 0.6,
@@ -124,8 +124,8 @@ export interface ActionConfig {
   hi?: number;
   holdMs?: number;
   reps?: number;
-  /** Цель на уровне плеча (рука вытянута вперёд), а не доля личного диапазона. */
-  atShoulder?: boolean;
+  /** Положение игровой цели внутри окна, доля личного диапазона. */
+  goal?: number;
   /** Где должна быть кисть относительно плеча, см. TaskRule.box. */
   box?: TaskRule["box"];
 }
@@ -133,30 +133,30 @@ export interface ActionConfig {
 export const ACTIONS: ActionConfig[] = [
   {
     id: "drink", movement: "handToMouth", title: "Поднесите руку ко рту", kind: "hold",
-    story: "Поднесите пустую руку ко рту, будто держите стакан. Пить не нужно", holdCue: "Задержите руку…",
+    story: "Направьте пустую руку ко рту, будто держите стакан. Пить не нужно", holdCue: "Задержите руку…",
     reward: 4, bonus: 2, holdMs: 1000, reps: 4,
   },
   {
     id: "water", movement: "abduction", title: "Полейте грядку", kind: "hold",
-    story: "Отведите руку с лейкой в сторону, над грядкой, и держите, пока льётся вода", holdCue: "Льётся вода…",
+    story: "Отведите пустую руку в сторону, будто поливаете грядку. Задержите, пока удобно", holdCue: "Льётся вода…",
     reward: 5, bonus: 2, holdMs: 1500, reps: 3,
   },
   {
     id: "apple", movement: "flexion", title: "Сорвите яблоки", kind: "zone",
-    story: "Вытяните руку вперёд до яблока на уровне плеча и задержите", holdCue: "Срываем…",
-    reward: 6, bonus: 2, holdMs: 800, reps: 4, atShoulder: true,
+    story: "Поднимите руку вперёд к воображаемому яблоку, только пока удобно", holdCue: "Срываем…",
+    // Прежняя нижняя граница окна. Высота плеча больше не задаёт цель.
+    reward: 6, bonus: 2, holdMs: 800, reps: 4, lo: 0.35, goal: 0.4, hi: 0.7,
     // Кисть перед своим плечом, а не перед грудью или в стороне.
     box: { x: [-0.75, 0.75] },
   },
   {
     id: "leaf", movement: "crossReach", title: "Смахните листья", kind: "reps",
-    story: "На другое плечо упал листок — коснитесь его рукой, и он слетит", holdCue: "Смахиваем…",
-    // Смахнуть — это касание, а не удержание; кисть на высоте листка, а не у живота.
-    reward: 4, bonus: 2, holdMs: 100, box: { y: [-0.5, 1.15] },
+    story: "Направьте руку через грудь, будто смахиваете листок. Касаться плеча не нужно", holdCue: "Смахиваем…",
+    reward: 4, bonus: 2, holdMs: 100,
   },
   {
     id: "belt", movement: "crossReach", title: "Пристегните ремень", kind: "hold",
-    story: "Протяните ремень через грудь к пряжке и держите, пока не щёлкнет", holdCue: "Щёлк…",
+    story: "Проведите пустой рукой через грудь, будто тянете ремень. Задержите, пока удобно", holdCue: "Щёлк…",
     reward: 4, bonus: 2, holdMs: 1000, reps: 3,
   },
 ];
@@ -192,31 +192,38 @@ export const scenarioSteps = (s: ScenarioConfig) => s.steps.filter((a) => exerci
 export interface TaskRule {
   /** Нижняя граница цели, доля диапазона. */
   lo: number;
-  /** Верхняя граница цели (для «окошка»), иначе Infinity. */
+  /** Верхняя граница цели, не выше измеренного комфортного предела. */
   hi: number;
   holdMs: number;
   reps: number;
   returnFraction: number;
-  /** Где рисовать цель, доля диапазона. По умолчанию — нижняя граница или середина окошка. */
+  /** Где рисовать цель, доля диапазона. */
   goal?: number;
+  /** Высота цели поперёк груди, от линии плеч вниз в ширинах плеч. */
+  depth?: number;
   /** Где должна быть кисть относительно плеча, в ширинах плеч (x — наружу, y — вниз). */
   box?: { x?: [number, number]; y?: [number, number] };
 }
 
 export function taskRule(ex: ExerciseConfig, g: ActionConfig, cal?: Calibration | null): TaskRule {
+  const lo = Math.min(1, Math.max(0, g.lo ?? ex.targetFraction));
+  const hi = Math.min(1, Math.max(lo, g.hi ?? 1));
+  const goal = Math.min(hi, Math.max(lo, g.goal ?? lo));
   const rule: TaskRule = {
-    lo: g.lo ?? ex.targetFraction,
-    hi: g.hi ?? Infinity,
+    lo, hi, goal,
     holdMs: g.holdMs ?? ex.holdMs,
     reps: g.reps ?? ex.repsPerTask,
     returnFraction: ex.returnFraction,
     box: g.box,
   };
-  if (g.atShoulder && cal && cal.max > cal.rest) {
-    // Подъём вперёд: 0 — кисть на высоте плеча. Цель — чуть ниже плеча, но не выше 85% личного
-    // максимума: камера смотрит спереди, и вытянутая к ней рука видна ниже, чем есть.
-    const f = Math.min(0.85, Math.max(0.4, (-0.15 - cal.rest) / (cal.max - cal.rest)));
-    return { ...rule, goal: f, lo: Math.max(ex.returnFraction + 0.05, f - 0.12), hi: f + 0.35 };
+  if (g.movement === "crossReach" && cal?.depth) {
+    const { rest, max } = cal.depth;
+    rule.depth = rest + goal * (max - rest);
+    // Касание листка в пределах показанного движения, без фиксированной высоты плеча.
+    if (g.id === "leaf" && rest !== max) {
+      const start = rest + ex.returnFraction * (max - rest);
+      rule.box = { y: [Math.min(start, max), Math.max(start, max)] };
+    }
   }
   return rule;
 }
