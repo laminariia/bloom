@@ -132,8 +132,8 @@ export interface ActionConfig {
 
 export const ACTIONS: ActionConfig[] = [
   {
-    id: "drink", movement: "handToMouth", title: "Попейте воды", kind: "hold",
-    story: "Поднесите пустую руку ко рту, будто держите стакан. Пить не нужно", holdCue: "Глоток…",
+    id: "drink", movement: "handToMouth", title: "Поднесите руку ко рту", kind: "hold",
+    story: "Поднесите пустую руку ко рту, будто держите стакан. Пить не нужно", holdCue: "Задержите руку…",
     reward: 4, bonus: 2, holdMs: 1000, reps: 4,
   },
   {
@@ -180,9 +180,9 @@ export interface ScenarioConfig {
 }
 
 export const SCENARIOS: ScenarioConfig[] = [
-  { id: "morning", title: "Утро в саду", story: "Полная разминка: попить воды, полить грядку, собрать яблоки, смахнуть листья", steps: ["drink", "water", "apple", "leaf"] },
-  { id: "trip", title: "Едем на дачу", story: "Пристегнуться в машине, попить в дороге, а на месте — сорвать яблоки", steps: ["belt", "drink", "apple"] },
-  { id: "short", title: "Короткая разминка", story: "Когда мало сил: попить воды и полить грядку", steps: ["drink", "water"] },
+  { id: "morning", title: "Утро в саду", story: "Полная разминка: поднести пустую руку ко рту, полить грядку, собрать яблоки, смахнуть листья", steps: ["drink", "water", "apple", "leaf"] },
+  { id: "trip", title: "Едем на дачу", story: "Пристегнуться в машине, поднести пустую руку ко рту, а на месте — сорвать яблоки", steps: ["belt", "drink", "apple"] },
+  { id: "short", title: "Короткая разминка", story: "Когда мало сил: поднести пустую руку ко рту и полить грядку", steps: ["drink", "water"] },
 ];
 
 /** Шаги сценария, которые разрешены программой (включённые движения). */

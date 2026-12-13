@@ -59,6 +59,8 @@ with sync_playwright() as p:
         expect(listen).to_be_in_viewport(ratio=1)
         expect(toggle).to_be_in_viewport(ratio=1)
         page.wait_for_function("spoken.length === 1")
+        expect(page.get_by_role("heading", name="Поднесите руку ко рту")).to_be_visible()
+        expect(page.get_by_text("Пить не нужно", exact=False)).to_be_visible()
         first = page.evaluate("spoken[0].text")
         assert "Пить не нужно" in first and "пустую руку ко рту" in first
         listen.press("Enter")

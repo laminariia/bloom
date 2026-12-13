@@ -461,7 +461,7 @@ export default function SessionPage() {
                   {voiceToggle}
                 </div>
                 <p className="mt-2 text-xl text-ink-soft">
-                  Каждая разминка — несколько разных движений подряд, как обычные дела: попить воды, полить грядку, сорвать яблоко.
+                  Каждая разминка — несколько разных движений подряд, как обычные дела. Предметы воображаемые, держите руку пустой.
                 </p>
                 <div className="mt-6 grid gap-4 lg:grid-cols-3">
                   {SCENES.map((s) => (
