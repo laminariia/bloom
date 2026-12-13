@@ -5,6 +5,7 @@ import { Play } from "lucide-react";
 import { Navigation } from "@/components/Navigation";
 import { GardenScene, type Selection } from "@/components/GardenScene";
 import { PlotPanel } from "@/components/PlotPanel";
+import { GardenPractice } from "@/components/GardenPractice";
 import { useGarden, useHydrated } from "@/hooks/useGarden";
 import { setState } from "@/services/storage";
 
@@ -52,12 +53,7 @@ export default function GardenPage() {
           </div>
         </div>
 
-        <Link
-          href="/progress"
-          className="mt-5 hidden text-lg font-semibold text-leaf underline decoration-2 underline-offset-4 sm:inline-block"
-        >
-          Мой прогресс
-        </Link>
+        {hydrated && <GardenPractice garden={garden} />}
       </main>
     </>
   );

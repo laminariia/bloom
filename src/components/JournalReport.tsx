@@ -6,6 +6,7 @@ import { exerciseById, taskTitle } from "@/config/exercises";
 import { armName } from "@/lib/hints";
 import { journalReport, measurementGroups } from "@/services/journal";
 import { clearJournal } from "@/services/storage";
+import { dailyMeasurements, measurementKey, PERIODS, withinPeriod, type PracticePeriod } from "@/services/practice";
 import type { GardenState, JournalEntry } from "@/types";
 
 type Report = ReturnType<typeof journalReport>;
@@ -56,7 +57,7 @@ function ReportPreview({ report }: { report: Report }) {
     <section className="mt-5" aria-labelledby="preview-title">
       <h3 id="preview-title" className="text-xl font-bold">Отчёт для реабилитолога</h3>
       <p className="mt-2 text-ink-soft">
-        В файл войдут все записи журнала за указанный период. Проверьте, что все они ваши.
+        В файл войдут только записи за выбранный период. Проверьте, что все они ваши.
         Прочерк означает, что замера нет. В файле эта ячейка будет пустой.
       </p>
       <div className="my-3 flex flex-wrap items-center justify-between gap-2">
@@ -85,23 +86,26 @@ function ReportPreview({ report }: { report: Report }) {
 
 function Measurements({ entries }: { entries: JournalEntry[] }) {
   const groups = measurementGroups(entries);
-  const [index, setIndex] = useState(0);
+  const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [expanded, setExpanded] = useState(false);
-  const selected = groups[index] ?? groups[0];
+  const selected = groups.find(([row]) => measurementKey(row) === selectedKey) ?? groups[0];
   if (!selected) return <p className="mt-4">Для сравнения пока нет замеров.</p>;
 
   const first = selected[0];
-  const recent = (expanded ? [...selected] : selected.slice(-5)).reverse();
+  const trend = dailyMeasurements(selected);
+  const latest = trend.at(-1)!;
+  const oldest = trend[0];
+  const recent = (expanded ? [...trend] : trend.slice(-5)).reverse();
   return (
     <section className="mt-5" aria-labelledby="measurements-title">
       <h3 id="measurements-title" className="text-xl font-bold">Замеры по упражнениям</h3>
       <div className="my-3 flex flex-wrap gap-2">
-        {groups.map(([row], i) => (
+        {groups.map(([row]) => (
           <button
-            key={i}
-            className={`btn min-h-14 px-4 py-2 text-lg max-sm:w-full ${selected === groups[i] ? "bg-leaf-soft text-leaf-deep" : "btn-quiet"}`}
-            aria-pressed={selected === groups[i]}
-            onClick={() => { setIndex(i); setExpanded(false); }}
+            key={measurementKey(row)}
+            className={`btn min-h-14 px-4 py-2 text-lg max-sm:w-full ${measurementKey(first) === measurementKey(row) ? "bg-leaf-soft text-leaf-deep" : "btn-quiet"}`}
+            aria-pressed={measurementKey(first) === measurementKey(row)}
+            onClick={() => { setSelectedKey(measurementKey(row)); setExpanded(false); }}
           >
             {taskTitle(row.action)} · {armName(row.arm)} рука
           </button>
@@ -109,26 +113,33 @@ function Measurements({ entries }: { entries: JournalEntry[] }) {
       </div>
       <p className="text-ink-soft">
         Размах при настройке — от положения покоя до комфортного предела, в {first.unit === "degrees" ? "градусах" : "ширинах плеч"}.
-        Сравниваем замеры одной руки по одной методике.
+        Сравниваем одно задание, одну руку и одну версию измерения. Если замеров за день несколько, берём срединное значение.
+        Это не мера восстановления.
       </p>
+      {trend.length > 1 && <p className="mt-3 rounded-xl bg-aida p-3">
+        Размах за первый и последний день: <strong className="tabular">{numberText(oldest.range)} и {numberText(latest.range)}</strong>
+        {" "}({day(oldest.date)} и {day(latest.date)}).
+      </p>}
+      <p className="mt-3 text-sm text-ink-soft">«В кадре» — доля наблюдения с пригодным сигналом, а не качество движения.</p>
       <div className="mt-3 overflow-x-auto">
         <table className="tabular w-full text-right">
           <caption className="sr-only">{taskTitle(first.action)}, {armName(first.arm)} рука, версия измерения {first.measurementVersion}</caption>
           <thead>
-            <tr className="text-ink-soft"><th className="text-left" scope="col">Дата</th><th scope="col">Размах</th><th scope="col">Повторы</th></tr>
+            <tr className="text-ink-soft"><th className="text-left" scope="col">Дата</th><th scope="col">Размах</th><th scope="col">Повторы</th><th scope="col">В кадре</th></tr>
           </thead>
           <tbody>
-            {recent.map((row, i) => (
-              <tr className="border-t-2 border-dashed border-aida-hole" key={i}>
-                <th className="py-2 text-left font-normal" scope="row">{day(row.date)}</th>
-                <td>{numberText(row.max! - row.rest!)}</td>
+            {recent.map((row) => (
+              <tr className="border-t-2 border-dashed border-aida-hole" key={row.date}>
+                <th className="py-2 text-left font-normal whitespace-nowrap" scope="row">{day(row.date)}</th>
+                <td>{numberText(row.range)}</td>
                 <td>{row.reps} из {row.planned}</td>
+                <td>{row.coverage === null ? "—" : `${Math.round(row.coverage * 100)}%`}</td>
               </tr>
             ))}
           </tbody>
         </table>
       </div>
-      {selected.length > 5 && (
+      {trend.length > 5 && (
         <button className="btn btn-quiet mt-2 min-h-14 px-4 text-lg" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
           {expanded ? "Оставить последние пять" : "Показать все замеры"}
         </button>
@@ -138,12 +149,14 @@ function Measurements({ entries }: { entries: JournalEntry[] }) {
 }
 
 export function JournalReport({ garden }: { garden: GardenState }) {
-  const report = useMemo(() => journalReport(garden.journal), [garden.journal]);
+  const fullReport = useMemo(() => journalReport(garden.journal), [garden.journal]);
+  const [period, setPeriod] = useState<PracticePeriod>("all");
+  const report = useMemo(() => ({ ...fullReport, entries: withinPeriod(fullReport.entries, period) }), [fullReport, period]);
   const { entries } = report;
   // Если журнал изменился в соседней вкладке, предложим посмотреть новый состав файла.
   const [preview, setPreview] = useState<Report | null>(null);
   const [message, setMessage] = useState("");
-  const canDelete = !!(entries.length || garden.sessions.length || garden.arm || Object.keys(garden.calibrations).length);
+  const canDelete = !!(fullReport.entries.length || garden.sessions.length || garden.arm || Object.keys(garden.calibrations).length);
 
   function removeJournal() {
     if (!window.confirm("Удалить журнал, историю всех занятий, настройки движений и выбор руки в этом браузере? Это нельзя отменить. Сад, награды и ранее скачанные файлы останутся.")) return;
@@ -154,8 +167,23 @@ export function JournalReport({ garden }: { garden: GardenState }) {
   return (
     <section className="linen p-5 sm:p-8" aria-labelledby="journal-title">
       <h2 id="journal-title" className="text-2xl font-bold">Журнал упражнений</h2>
+      <p className="mt-2 text-ink-soft">Чтобы сохранить незавершённое упражнение, нажмите «Завершить занятие». При закрытии вкладки текущая попытка может не сохраниться.</p>
+      {fullReport.entries.length > 0 && <label className="mt-4 flex flex-wrap items-center gap-2 text-lg font-semibold">
+        Период журнала
+        <select className="btn btn-quiet min-h-14 px-3" value={period} onChange={(e) => {
+          const value = e.currentTarget.value;
+          const next = PERIODS.find(p => String(p) === value);
+          if (next === undefined) return;
+          setPeriod(next);
+          setPreview(null);
+        }}>
+          <option value="all">Всё время</option>
+          <option value="7">7 дней</option>
+          <option value="30">30 дней</option>
+        </select>
+      </label>}
       {entries.length === 0 ? (
-        <p className="mt-2 text-ink-soft">Здесь появятся новые упражнения с камерой. Тестовый режим и старые занятия без подробных записей в отчёт не входят.</p>
+        <p className="mt-2 text-ink-soft">{fullReport.entries.length ? "За выбранный период нет записей." : "Здесь появятся новые упражнения с камерой. Тестовый режим и старые занятия без подробных записей в отчёт не входят."}</p>
       ) : (
         <>
           <p className="tabular mt-1 text-ink-soft">
@@ -163,6 +191,8 @@ export function JournalReport({ garden }: { garden: GardenState }) {
           </p>
           <dl className="my-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
             {[
+              ["Дней с повторами", new Set(entries.filter(row => row.reps > 0).map(row => row.date)).size],
+              ["Выполнено", entries.filter(row => row.outcome === "completed").length],
               ["Повторов", entries.reduce((sum, row) => sum + row.reps, 0)],
               ["По плану", entries.reduce((sum, row) => sum + row.planned, 0)],
               ["Пропусков", entries.filter((row) => row.outcome === "skipped").length],
@@ -184,7 +214,7 @@ export function JournalReport({ garden }: { garden: GardenState }) {
           >
             <FileText className="size-6 shrink-0" aria-hidden /> {preview === report ? "Скрыть отчёт" : "Посмотреть отчёт"}
           </button>
-          {preview === report ? <ReportPreview report={report} /> : <Measurements entries={entries} />}
+          {preview === report ? <ReportPreview report={report} /> : <Measurements key={period} entries={entries} />}
         </>
       )}
       {canDelete && (
