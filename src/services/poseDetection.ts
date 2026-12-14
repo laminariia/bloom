@@ -1,10 +1,9 @@
 import type { PoseLandmarker } from "@mediapipe/tasks-vision";
 
-// wasm лежит в public/ (scripts/copy-mediapipe.mjs), модель грузится один раз с сервера Google.
+// WASM и модель поставляются со сборкой.
 // Кадры камеры обрабатываются только на устройстве и никуда не отправляются.
 const WASM_URL = `${process.env.NEXT_PUBLIC_BASE_PATH}/mediapipe/wasm`;
-const MODEL_URL =
-  "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task";
+const MODEL_URL = `${process.env.NEXT_PUBLIC_BASE_PATH}/mediapipe/pose_landmarker_lite.task`;
 
 let instance: Promise<PoseLandmarker> | null = null;
 
@@ -23,6 +22,6 @@ async function create(delegate: "GPU" | "CPU") {
 
 export function getPoseLandmarker(): Promise<PoseLandmarker> {
   instance ??= create("GPU").catch(() => create("CPU"));
-  instance.catch(() => (instance = null)); // дать повторить после сбоя сети
+  instance.catch(() => (instance = null)); // Разрешить повторный запуск после сбоя.
   return instance;
 }

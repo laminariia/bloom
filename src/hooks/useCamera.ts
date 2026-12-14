@@ -7,9 +7,10 @@ export type CameraStatus = "idle" | "requesting" | "active" | "denied" | "unavai
  * Камера включается только по явному вызову start() и гасится по stop().
  * Один поток можно показывать в нескольких окнах сразу: маленькое зеркало и большое окно занятия.
  */
-export function useCamera() {
+export function useCamera(canStart: () => boolean) {
   const videos = useRef(new Set<HTMLVideoElement>());
   const streamRef = useRef<MediaStream | null>(null);
+  const pending = useRef<symbol | null>(null);
   const [status, setStatus] = useState<CameraStatus>("idle");
 
   const attach = useCallback((v: HTMLVideoElement) => {
@@ -19,33 +20,48 @@ export function useCamera() {
     }
   }, []);
 
-  const stop = useCallback(() => {
+  const clear = useCallback(() => {
+    pending.current = null;
     streamRef.current?.getTracks().forEach((t) => t.stop());
     streamRef.current = null;
     videos.current.forEach((v) => (v.srcObject = null));
-    setStatus("idle");
   }, []);
 
+  const stop = useCallback(() => {
+    clear();
+    setStatus("idle");
+  }, [clear]);
+
   const start = useCallback(async () => {
-    if (streamRef.current) return; // уже включена — второй поток не нужен
+    if (!canStart() || streamRef.current || pending.current) return; // уже включена — второй поток не нужен
     if (!navigator.mediaDevices?.getUserMedia) {
       setStatus("unavailable");
       return;
     }
+    const request = Symbol();
+    pending.current = request;
     setStatus("requesting");
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
         video: { facingMode: "user", width: { ideal: 640 }, height: { ideal: 480 } },
         audio: false,
       });
+      if (pending.current !== request || !canStart()) {
+        stream.getTracks().forEach((t) => t.stop());
+        if (pending.current === request) setStatus("idle");
+        return;
+      }
       streamRef.current = stream;
       videos.current.forEach(attach);
       setStatus("active");
     } catch (e) {
+      if (pending.current !== request) return;
       const name = (e as DOMException)?.name;
       setStatus(name === "NotAllowedError" || name === "SecurityError" ? "denied" : name === "NotFoundError" ? "unavailable" : "error");
+    } finally {
+      if (pending.current === request) pending.current = null;
     }
-  }, [attach]);
+  }, [attach, canStart]);
 
   /** Ref-колбэк для <video>: окно может появиться позже потока (смена экрана). */
   const setVideo = useCallback(
@@ -64,7 +80,7 @@ export function useCamera() {
     return null;
   }, []);
 
-  useEffect(() => () => streamRef.current?.getTracks().forEach((t) => t.stop()), []);
+  useEffect(() => clear, [clear]);
 
   return { setVideo, video, status, start, stop };
 }

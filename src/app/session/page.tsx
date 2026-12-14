@@ -16,6 +16,7 @@ import { completeScenario, completeTask, type RewardEvent } from "@/services/rew
 import { defaultState, getState, recordExercise, setState } from "@/services/storage";
 import { armName, qualityHint, rangeInstruction, restInstruction, spokenInstruction } from "@/lib/hints";
 import { APPLE, BELT, CAN, LEAF, cupPattern } from "@/lib/patterns";
+import { isDemoSession } from "@/lib/demoSession";
 import type { Overlay } from "@/lib/arOverlay";
 import { CameraView } from "@/components/CameraView";
 import { ExerciseDemo } from "@/components/ExerciseDemo";
@@ -75,19 +76,31 @@ export default function SessionPage() {
 
   // Тестовый режим включается явно: /session?test=1 или ссылкой на шаге камеры.
   // Если камера уже разрешена, она включается сама — не нужно подходить и нажимать.
-  const startCam = cam.start;
+  const { start: startCam, stop: stopCam } = cam;
   useEffect(() => {
-    if (new URLSearchParams(window.location.search).get("test") === "1") {
+    if (isDemoSession()) {
+      stopCam();
       // eslint-disable-next-line react-hooks/set-state-in-effect -- чтение URL после гидратации
       setTest(true);
       setStep("arm");
       return;
     }
+    let current = true;
     navigator.permissions
       ?.query({ name: "camera" as PermissionName })
-      .then((p) => { if (p.state === "granted") startCam(); })
+      .then((p) => { if (current && p.state === "granted") startCam(); })
       .catch(() => {});
-  }, [startCam]);
+    return () => { current = false; };
+  }, [startCam, stopCam]);
+
+  const enterDemo = () => {
+    const url = new URL(window.location.href);
+    url.searchParams.set("test", "1");
+    window.history.replaceState(null, "", url);
+    stopCam();
+    setTest(true);
+    setStep("arm");
+  };
 
   // Камера включилась — выбираем руку (уже можно рукой, без касаний).
   useEffect(() => {
@@ -276,7 +289,7 @@ export default function SessionPage() {
 
   // В задании качество — от анализатора: он меряет от плеч в покое и не теряет руку, когда она закрыла плечо.
   const q = step === "play" && ex.frame && ex.frame.phase !== "paused" ? ex.frame.quality : quality;
-  const tracking = test ? "ok" : cam.status !== "active" || poseStatus !== "ready" ? "idle" : q === "ok" ? "ok" : "lost";
+  const tracking = test ? "ok" : cam.status !== "active" ? "idle" : poseStatus === "error" ? "error" : poseStatus !== "ready" ? "idle" : q === "ok" ? "ok" : "lost";
   const showCamera = step === "position" || step === "calibrate" || step === "play";
   /** Управление поднятой рукой — на экранах выбора и в окнах между шагами, но не во время движения. */
   const handsFree =
@@ -309,9 +322,19 @@ export default function SessionPage() {
         arm={arm}
         tracking={tracking}
         overlay={overlay}
-        hint={test ? null : poseStatus === "loading" ? "Загружаем распознавание…" : poseStatus === "error" ? "Не удалось загрузить распознавание. Проверьте интернет." : qualityHint(q ?? undefined, arm)}
+        hint={test ? null : poseStatus === "loading" ? "Загружаем распознавание…" : poseStatus === "error" ? "Не удалось запустить распознавание движения." : qualityHint(q ?? undefined, arm)}
         className="aspect-[4/3] w-full"
       />
+      {!test && poseStatus === "error" && (
+        <div className="grid gap-2 sm:grid-cols-2">
+          <button type="button" className="btn btn-primary min-h-14" onClick={hands.retryPose}>
+            Повторить распознавание
+          </button>
+          <button type="button" className="btn btn-quiet min-h-14" onClick={enterDemo}>
+            Открыть демо без камеры
+          </button>
+        </div>
+      )}
       {test && <TestControls amount={testAmount} onChange={setTestAmount} />}
     </div>
   );
@@ -393,7 +416,7 @@ export default function SessionPage() {
                 >
                   {cam.status === "denied" || cam.status === "error" ? "Попробовать снова" : "Включить камеру"}
                 </button>
-                <button className="mt-5 text-base font-semibold text-ink-soft underline underline-offset-4" onClick={() => { setTest(true); setStep("arm"); }}>
+                <button className="mt-5 text-base font-semibold text-ink-soft underline underline-offset-4" onClick={enterDemo}>
                   Нет камеры? Тестовый режим без распознавания
                 </button>
               </section>

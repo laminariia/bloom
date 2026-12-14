@@ -4,6 +4,7 @@ import { usePathname } from "next/navigation";
 import { CameraOff, Hand } from "lucide-react";
 import { useCamera, type CameraStatus } from "@/hooks/useCamera";
 import { usePoseDetection, type PoseFrame, type PoseStatus } from "@/hooks/usePoseDetection";
+import { isDemoSession } from "@/lib/demoSession";
 import type { Landmark } from "@/services/movementAnalyzer";
 import { CameraView } from "./CameraView";
 import { HandCursor } from "./HandCursor";
@@ -20,6 +21,7 @@ export interface HandsControl {
 interface Ctx {
   cam: ReturnType<typeof useCamera>;
   poseStatus: PoseStatus;
+  retryPose: () => void;
   /** Кадры позы для страницы (получатель один). Возвращает отписку. */
   listen: (fn: (f: PoseFrame) => void) => () => void;
   setControl: (c: HandsControl | null) => void;
@@ -41,13 +43,15 @@ function wanted() {
   }
 }
 
+const cameraAllowed = () => !isDemoSession();
+
 /**
  * Камера, поза и кружок управления — одни на всё приложение: в саду, в прогрессе и в занятии.
  * Камера не гаснет при переходе между экранами, поэтому от меню до конца занятия можно ни разу
  * не подойти к ноутбуку. Пока она включена, в углу всегда видно маленькое зеркало.
  */
 export function HandsFreeProvider({ children }: { children: React.ReactNode }) {
-  const cam = useCamera();
+  const cam = useCamera(cameraAllowed);
   const path = usePathname();
   const landmarksRef = useRef<Landmark[] | null>(null);
   const aspectRef = useRef(4 / 3);
@@ -57,17 +61,19 @@ export function HandsFreeProvider({ children }: { children: React.ReactNode }) {
     aspectRef.current = f.aspect;
     page.current?.(f);
   }, []);
-  const poseStatus = usePoseDetection(cam.video, cam.status === "active", onFrame);
+  const { status: poseStatus, retry: retryPose } = usePoseDetection(cam.video, cam.status === "active", onFrame);
   const [control, setControl] = useState<HandsControl | null>(null);
 
   // Камера уже разрешена и управление не выключали — включаем сами, подходить не нужно.
   const { start, stop } = cam;
   useEffect(() => {
-    if (!wanted()) return;
+    if (!cameraAllowed() || !wanted()) return;
+    let current = true;
     navigator.permissions
       ?.query({ name: "camera" as PermissionName })
-      .then((p) => { if (p.state === "granted") start(); })
+      .then((p) => { if (current && p.state === "granted") start(); })
       .catch(() => {});
+    return () => { current = false; };
   }, [start]);
 
   const listen = useCallback((fn: (f: PoseFrame) => void) => {
@@ -87,7 +93,7 @@ export function HandsFreeProvider({ children }: { children: React.ReactNode }) {
 
   const active = cam.status === "active";
   return (
-    <HandsFreeContext.Provider value={{ cam, poseStatus, listen, setControl, release }}>
+    <HandsFreeContext.Provider value={{ cam, poseStatus, retryPose, listen, setControl, release }}>
       {children}
       {active && (control?.mirror ?? true) && (
         <div className="fixed z-40 flex flex-col items-center gap-2 max-sm:left-1/2 max-sm:top-2 max-sm:-translate-x-1/2 sm:bottom-5 sm:left-5">

@@ -4,7 +4,7 @@ import type { Arm } from "@/types";
 import { LM, type Landmark } from "@/services/movementAnalyzer";
 import { drawOverlay, type Overlay, type OverlayAnim } from "@/lib/arOverlay";
 
-export type Tracking = "ok" | "lost" | "idle";
+export type Tracking = "ok" | "lost" | "idle" | "error";
 
 interface Props {
   setVideo?: (el: HTMLVideoElement | null) => (() => void) | undefined;
@@ -83,7 +83,9 @@ export function CameraView({ setVideo, landmarksRef, arm, tracking, hint, overla
       ? { text: "Рука видна", cls: "bg-leaf text-white" }
       : tracking === "lost"
         ? { text: "Руку не видно", cls: "bg-sun text-ink" }
-        : { text: "Камера включается…", cls: "bg-linen text-ink" };
+        : tracking === "error"
+          ? { text: "Распознавание недоступно", cls: "bg-sun text-ink" }
+          : { text: "Камера включается…", cls: "bg-linen text-ink" };
 
   return (
     <div className={`relative overflow-hidden rounded-[1.25rem] ${synthetic ? "bg-[#26402f]" : "bg-ink"} ${className}`}>

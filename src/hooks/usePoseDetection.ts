@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { getPoseLandmarker } from "@/services/poseDetection";
 import type { Landmark } from "@/services/movementAnalyzer";
 
@@ -29,6 +29,8 @@ export function usePoseDetection(
   onFrame: (f: PoseFrame) => void,
 ) {
   const [status, setStatus] = useState<PoseStatus>("off");
+  const [attempt, setAttempt] = useState(0);
+  const retry = useCallback(() => setAttempt((n) => n + 1), []);
   const cb = useRef(onFrame);
   useEffect(() => { cb.current = onFrame; });
 
@@ -65,7 +67,7 @@ export function usePoseDetection(
       alive = false;
       cancelAnimationFrame(raf);
     };
-  }, [enabled, video]);
+  }, [enabled, video, attempt]);
 
-  return status;
+  return { status: enabled ? status : "off", retry };
 }
