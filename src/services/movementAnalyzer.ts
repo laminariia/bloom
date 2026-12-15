@@ -446,7 +446,7 @@ export interface CalibrationStatus {
   calibration: Calibration | null;
 }
 
-/** После каждой кнопки ждём опущенных рук. Храним только измерения, без видеокадров. */
+/** После замера покоя сразу ждём движения. Храним только измерения, без видеокадров. */
 export class CalibrationCapture {
   private cfg: ExerciseConfig;
   private arm: Arm;
@@ -487,11 +487,11 @@ export class CalibrationCapture {
     const other = landmarks[sideIdx(this.arm === "left" ? "right" : "left").w];
     const otherRaised = seen(other, this.cfg.minVisibility) && other.y - opposite.y <= 0.75 * width;
     const delta = value - this.rest;
-    const amplitude = step === "max" && phase !== "lower" ? Math.max(0, delta) : undefined;
+    const amplitude = step === "max" ? Math.max(0, delta) : undefined;
     const range = this.cfg.minCalibrationRange;
     const atRest = height >= 0.9 && !otherRaised;
     const returning = this.best && atRest && Math.abs(delta) <= (this.best.max - this.rest) * this.cfg.returnFraction;
-    const eligible = phase === "lower" ? atRest && (step === "rest" || Math.abs(delta) <= range / 2)
+    const eligible = step === "rest" ? atRest
       : returning || (this.best ? value > this.best.max : delta >= range);
     if (!eligible) return { ...this.transition(step, phase), amplitude };
 
@@ -500,11 +500,9 @@ export class CalibrationCapture {
       Math.abs(sample.depth - depth) > 0.12)) this.samples = [];
     this.samples.push({ t, value, depth });
     const elapsed = t - this.samples[0].t;
-    const short = returning || (step === "max" && phase === "lower");
-    const progress = Math.min(1, elapsed / (short ? 400 : WINDOW_MS), this.samples.length / (short ? 3 : 10));
+    const progress = Math.min(1, elapsed / (returning ? 400 : WINDOW_MS), this.samples.length / (returning ? 3 : 10));
     if (progress < 1) return { ...this.status, quality: "ok", progress, amplitude };
     if (returning) return this.transition("done", phase);
-    if (short) return this.transition("max", "move");
 
     const center = stableCenter(this.samples.map(s => s.value), this.cfg);
     const centerDepth = this.cfg.id === "crossReach" ? stableCenter(this.samples.map(s => s.depth), this.cfg) : 0;
@@ -512,7 +510,7 @@ export class CalibrationCapture {
     if (step === "rest") {
       this.rest = center;
       this.restDepth = centerDepth;
-      return this.transition("max", this.demo ? "move" : "lower");
+      return this.transition("max", "move");
     }
     const cal: Calibration = { arm: this.arm, movement: this.cfg.id, date: new Date().toISOString(), rest: this.rest, max: center };
     if (!calibrationOk(cal, this.cfg)) return this.transition(step, phase, "unstable");

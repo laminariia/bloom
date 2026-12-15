@@ -237,8 +237,10 @@ for (const ex of EXERCISES) for (const arm of ["left", "right"] as const) {
   };
   assert.equal(feed(1, 60).step, "rest");
   assert.equal(feed(0, 20).step, "max");
-  assert.equal(feed(1, 60).progress, 0, "жест на второй кнопке");
-  assert.equal(feed(0, 80).phase, "move");
+  assert.equal(feed(0.65, 2).phase, "move", "можно начать движение сразу после покоя");
+  const waiting = feed(0, 100);
+  assert.equal(waiting.phase, "move");
+  assert.equal(waiting.progress, 0);
   feed(0.65, 10);
   assert.equal(feed(null, 4).progress, 0);
   feed(0.65, 10);

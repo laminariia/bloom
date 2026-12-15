@@ -36,7 +36,7 @@ export function Calibration({ arm, exercise, action, register, setup, onSetup, o
   const [result, setResult] = useState<Cal | null>(null);
   const [frame, setFrame] = useState<CalibrationStatus | null>(null);
   const progress = frame?.progress ?? 0;
-  const phase = frame?.phase ?? (test && step === "max" ? "move" : "lower");
+  const phase = frame?.phase ?? "lower";
   const hint = qualityHint(frame?.quality, arm);
 
   useEffect(() => {
@@ -50,15 +50,14 @@ export function Calibration({ arm, exercise, action, register, setup, onSetup, o
       setFrame(next);
       if (next.step === step) return;
       finished = true;
-      // Граница этапов — пауза. Пользователь сам решает, продолжать ли замер.
       if (next.step === "done" || next.step === "failed") capture.current = null;
       setResult(next.calibration);
-      onSetup({ step: next.step, measuring: false });
+      onSetup({ step: next.step, measuring: next.step === "max" });
     });
   }, [measuring, present, step, register, onSetup]);
 
   const start = () => {
-    if (step === "rest") capture.current = new CalibrationCapture(exercise, arm, test);
+    capture.current = new CalibrationCapture(exercise, arm, test);
     setFrame(null);
     onSetup({ step, measuring: true });
   };
@@ -107,7 +106,6 @@ export function Calibration({ arm, exercise, action, register, setup, onSetup, o
       ) : (
         <div className="mt-3 grid gap-4">
           <p className="text-xl">{step === "rest" ? restInstruction
-            : measuring && phase === "lower" ? "После выбора опустите обе руки и дождитесь подсказки."
             : measuring && phase === "return" ? "Положение записано. Плавно опустите руку."
             : rangeInstruction(exercise.id)}</p>
           <p className="text-lg text-ink-soft">
@@ -136,14 +134,14 @@ export function Calibration({ arm, exercise, action, register, setup, onSetup, o
               <p role="status" className="text-lg">{hint ?? (phase === "return" ? "Ждём возвращения в исходное положение."
                 : progress > 0 ? "Оставайтесь так, пока удобно."
                 : phase === "lower" ? "Ждём, когда обе руки будут опущены."
-                : "Двигайтесь в своём темпе. Можно остановиться или пропустить задание.")}</p>
+                : "Покой измерен. Начните движение, когда будете готовы.")}</p>
               <button type="button" className="btn btn-quiet" onClick={reset}>
                 <Pause className="size-6" aria-hidden /> Остановить замер
               </button>
             </>
           ) : (
             <button type="button" className="btn btn-primary" onClick={start}>
-              {step === "rest" ? "Измерить покой" : "Измерить движение"}
+              Измерить покой
             </button>
           )}
         </div>

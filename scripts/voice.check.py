@@ -69,12 +69,11 @@ def calibrate(page, movement=None):
     if movement:
         playing(page, "rest")
     page.get_by_role("button", name="Измерить покой").click()
-    measure = page.get_by_role("button", name="Измерить движение")
+    measure = page.get_by_role("heading", name="Комфортный предел")
     expect(measure).to_be_visible(timeout=10000)
     if movement:
         playing(page, f"range-{movement}")
     slider.fill("80")
-    measure.click()
     start = page.get_by_role("button", name="Начать упражнение")
     expect(start).to_be_visible(timeout=10000)
     expect(page.get_by_text("Синтетический размах")).to_be_visible()
