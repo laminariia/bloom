@@ -59,14 +59,15 @@ export function Calibration({ arm, exercise, action, register, setup, onSetup, o
   }, [measuring, present, step, register, onSetup, exercise, arm, test]);
 
   useEffect(() => {
-    if (!present || !result || !countdown) return;
+    if (!present || !countdown) return;
     const timer = window.setTimeout(() => {
       if (document.hidden) return;
-      if (countdown === 1) onDone(result);
-      else onSetup({ ...setup, countdown: countdown - 1 });
+      if (countdown > 1) onSetup({ ...setup, countdown: countdown - 1 });
+      else if (step === "rest") onSetup({ step, measuring: true });
+      else if (result) onDone(result);
     }, 1000);
     return () => window.clearTimeout(timer);
-  }, [present, result, countdown, setup, onDone, onSetup]);
+  }, [present, result, countdown, setup, step, onDone, onSetup]);
 
   const start = () => {
     setFrame(null);
@@ -95,16 +96,19 @@ export function Calibration({ arm, exercise, action, register, setup, onSetup, o
         {arm === "left" ? "Левая" : "Правая"} рука · {movement}
       </p>
       <h2 className="text-3xl font-bold">{title}</h2>
+      {countdown && (
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+          <p role="status" className="tabular text-2xl font-bold">
+            {step === "rest" ? "Замер покоя" : "Начало"} через {countdown} с
+          </p>
+          <button type="button" className="btn btn-quiet" onClick={() => onSetup({ step, measuring: false })}>
+            <Pause className="size-6" aria-hidden /> Остановить отсчёт
+          </button>
+        </div>
+      )}
       {step === "done" && result && rule ? (
         <div className="mt-4 grid gap-4">
-          {countdown ? (
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <p role="status" className="tabular text-2xl font-bold">Начало через {countdown} с</p>
-              <button type="button" className="btn btn-quiet" onClick={() => onSetup({ step, measuring: false })}>
-                <Pause className="size-6" aria-hidden /> Остановить отсчёт
-              </button>
-            </div>
-          ) : (
+          {!countdown && (
             <p role="status" className="text-xl">Отсчёт остановлен. Отдохните и начните, когда будете готовы.</p>
           )}
           <div className="rounded-2xl bg-aida p-4">

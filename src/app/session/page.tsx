@@ -141,7 +141,7 @@ export default function SessionPage() {
   const begin = useCallback((i: number, measuring = false) => {
     setIdx(i);
     setCal(null);
-    setSetup({ ...initialSetup, measuring });
+    setSetup({ ...initialSetup, measuring, countdown: i === 0 ? 5 : undefined });
     setTestAmount(0);
     setStep("calibrate");
   }, []);
@@ -268,7 +268,7 @@ export default function SessionPage() {
   const interruptSetup = useCallback(() => {
     stopCountdown();
     if (setup.measuring) resetSetup();
-    else if (setup.countdown) setSetup({ step: "done", measuring: false });
+    else if (setup.countdown) setSetup({ step: setup.step, measuring: false });
   }, [setup, resetSetup, stopCountdown]);
   const pause = ex.pause;
   useEffect(() => {
