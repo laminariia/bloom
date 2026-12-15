@@ -12,6 +12,7 @@ import { TargetHint } from "./RepProgress";
 export interface Setup {
   step: "rest" | "max" | "done" | "failed";
   measuring: boolean;
+  countdown?: number;
 }
 
 export const initialSetup: Setup = { step: "rest", measuring: false };
@@ -30,7 +31,7 @@ interface Props {
 }
 
 export function Calibration({ arm, exercise, action, register, setup, onSetup, onDone, onSkip, onReset, test }: Props) {
-  const { step, measuring } = setup;
+  const { step, measuring, countdown } = setup;
   const present = useIsPresent();
   const capture = useRef<CalibrationCapture | null>(null);
   const [result, setResult] = useState<Cal | null>(null);
@@ -52,9 +53,19 @@ export function Calibration({ arm, exercise, action, register, setup, onSetup, o
       finished = true;
       if (next.step === "done" || next.step === "failed") capture.current = null;
       setResult(next.calibration);
-      onSetup({ step: next.step, measuring: next.step === "max" });
+      onSetup({ step: next.step, measuring: next.step === "max", countdown: next.step === "done" ? 5 : undefined });
     });
   }, [measuring, present, step, register, onSetup]);
+
+  useEffect(() => {
+    if (!present || !result || !countdown) return;
+    const timer = window.setTimeout(() => {
+      if (document.hidden) return;
+      if (countdown === 1) onDone(result);
+      else onSetup({ ...setup, countdown: countdown - 1 });
+    }, 1000);
+    return () => window.clearTimeout(timer);
+  }, [present, result, countdown, setup, onDone, onSetup]);
 
   const start = () => {
     capture.current = new CalibrationCapture(exercise, arm, test);
@@ -70,7 +81,7 @@ export function Calibration({ arm, exercise, action, register, setup, onSetup, o
     rest: "Рука в покое",
     max: measuring && phase === "return" ? "Верните руку в покой" : "Комфортный предел",
     failed: "Замер не получился",
-    done: "Проверьте настройку",
+    done: "Замер завершён",
   }[step];
   const movement = action.id === "belt" ? "Рука через грудь в сторону пряжки"
     : action.id === "leaf" ? "Рука через грудь в сторону листка" : exercise.title;
@@ -86,7 +97,16 @@ export function Calibration({ arm, exercise, action, register, setup, onSetup, o
       <h2 className="text-3xl font-bold">{title}</h2>
       {step === "done" && result && rule ? (
         <div className="mt-4 grid gap-4">
-          <p className="text-xl">Опустите руку и отдохните. Начните, только если вам удобно.</p>
+          {countdown ? (
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <p role="status" className="tabular text-2xl font-bold">Начало через {countdown} с</p>
+              <button type="button" className="btn btn-quiet" onClick={() => onSetup({ step, measuring: false })}>
+                <Pause className="size-6" aria-hidden /> Остановить отсчёт
+              </button>
+            </div>
+          ) : (
+            <p role="status" className="text-xl">Отсчёт остановлен. Отдохните и начните, когда будете готовы.</p>
+          )}
           <div className="rounded-2xl bg-aida p-4">
             <p className="text-lg">{test ? "Синтетический размах" : "Размах от покоя до удобного положения"}</p>
             <p className="tabular mb-3 text-3xl font-bold">

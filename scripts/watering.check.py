@@ -44,6 +44,8 @@ with sync_playwright() as p:
         page.get_by_role("heading", name="Комфортный предел").wait_for()
         slider = page.locator("#test-amount")
         slider.fill("80")
+        page.get_by_role("button", name="Остановить отсчёт").click()
+        page.wait_for_timeout(5200)
         page.get_by_role("button", name="Начать упражнение").click()
         expect(page.get_by_role("heading", name="Полейте грядку")).to_be_visible()
         slider.fill("64")

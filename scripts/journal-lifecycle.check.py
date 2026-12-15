@@ -87,8 +87,8 @@ def check(page):
         sample(2)
         page.get_by_text("Положение записано.", exact=False).wait_for()
         sample(0)
-        page.get_by_role("button", name="Начать упражнение").click()
-        sample(0)
+        expect(page.get_by_text("Начало через 5 с", exact=False)).to_be_visible()
+        expect(page.get_by_role("button", name="Пауза", exact=True)).to_be_visible(timeout=8500)
         page.wait_for_timeout(500)
 
     def rep(number, last=False):

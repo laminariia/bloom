@@ -243,18 +243,23 @@ export default function SessionPage() {
     setSetup(initialSetup);
     setTestAmount(0);
   }, [stopVoice]);
+  const interruptSetup = useCallback(() => {
+    if (setup.measuring) resetSetup();
+    else if (setup.countdown) setSetup({ step: "done", measuring: false });
+  }, [setup, resetSetup]);
   const pause = ex.pause;
   useEffect(() => {
     const hide = () => {
       if (!document.hidden) return;
       if (step === "play") pause();
-      if (step === "calibrate" && setup.measuring) resetSetup();
+      if (step === "calibrate") interruptSetup();
     };
     document.addEventListener("visibilitychange", hide);
     return () => document.removeEventListener("visibilitychange", hide);
-  }, [step, setup.measuring, pause, resetSetup]);
+  }, [step, pause, interruptSetup]);
 
   const finish = () => {
+    interruptSetup();
     stopVoice();
     if ((step === "play" || step === "calibrate") && !reward) saveAttempt("stopped");
     release();
@@ -280,12 +285,13 @@ export default function SessionPage() {
     setStep(test ? "choose" : "position");
   };
 
-  const onCalibrated = (c: Cal) => {
-    ex.resetReps();
+  const resetReps = ex.resetReps;
+  const onCalibrated = useCallback((c: Cal) => {
+    resetReps();
     setCal(c);
     setTestAmount(0);
     setStep("play");
-  };
+  }, [resetReps]);
 
   // В задании качество — от анализатора: он меряет от плеч в покое и не теряет руку, когда она закрыла плечо.
   const q = step === "play" && ex.frame && ex.frame.phase !== "paused" ? ex.frame.quality : quality;
@@ -353,7 +359,7 @@ export default function SessionPage() {
         <h1 className={`order-last basis-full text-xl font-bold sm:order-none sm:basis-auto ${step === "play" ? "" : "max-sm:sr-only"}`}>
           {step === "play" || step === "calibrate" ? scenario.title : TITLES[step]}
         </h1>
-        <SafetyButton onOpen={() => { stopVoice(); if (setup.measuring) resetSetup(); ex.pause(); }} onStop={finish} />
+        <SafetyButton onOpen={() => { stopVoice(); interruptSetup(); ex.pause(); }} onStop={finish} />
       </header>
 
       <main className="mx-auto max-w-6xl px-4 pb-10 sm:px-6">
