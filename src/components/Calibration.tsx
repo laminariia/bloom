@@ -42,6 +42,7 @@ export function Calibration({ arm, exercise, action, register, setup, onSetup, o
 
   useEffect(() => {
     if (!measuring || !present) return;
+    if (step === "rest") capture.current = new CalibrationCapture(exercise, arm, test);
     const attempt = capture.current;
     if (!attempt) return;
     let finished = false;
@@ -55,7 +56,7 @@ export function Calibration({ arm, exercise, action, register, setup, onSetup, o
       setResult(next.calibration);
       onSetup({ step: next.step, measuring: next.step === "max", countdown: next.step === "done" ? 5 : undefined });
     });
-  }, [measuring, present, step, register, onSetup]);
+  }, [measuring, present, step, register, onSetup, exercise, arm, test]);
 
   useEffect(() => {
     if (!present || !result || !countdown) return;
@@ -68,7 +69,6 @@ export function Calibration({ arm, exercise, action, register, setup, onSetup, o
   }, [present, result, countdown, setup, onDone, onSetup]);
 
   const start = () => {
-    capture.current = new CalibrationCapture(exercise, arm, test);
     setFrame(null);
     onSetup({ step, measuring: true });
   };

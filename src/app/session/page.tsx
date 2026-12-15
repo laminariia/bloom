@@ -66,7 +66,7 @@ export default function SessionPage() {
   const [cal, setCal] = useState<Cal | null>(null);
   const [setup, setSetup] = useState<Setup>(initialSetup);
   const rule = useMemo(() => taskRule(exercise, action, cal), [exercise, action, cal]);
-  const [reward, setReward] = useState<{ event: RewardEvent; last: boolean; done: ActionId[] } | null>(null);
+  const [reward, setReward] = useState<{ event: RewardEvent; last: boolean; done: ActionId[]; countdown: number } | null>(null);
   const [quality, setQuality] = useState<Quality | null>(null);
   const [testAmount, setTestAmount] = useState(0);
   const session = useRef({ startedAt: "", reps: 0, tasks: [] as ActionId[], movements: [] as MovementId[] });
@@ -138,13 +138,35 @@ export default function SessionPage() {
 
   // Один замер на каждое задание. При смене руки или задания замеряем заново.
   const attempt = useRef(newAttempt());
-  const begin = (i: number) => {
+  const begin = useCallback((i: number, measuring = false) => {
     setIdx(i);
     setCal(null);
-    setSetup(initialSetup);
+    setSetup({ ...initialSetup, measuring });
     setTestAmount(0);
     setStep("calibrate");
-  };
+  }, []);
+
+  const nextTask = useCallback(() => {
+    if (!reward) return;
+    setReward(null);
+    if (reward.last) setStep("choose");
+    else begin(idx + 1, true);
+  }, [reward, begin, idx]);
+
+  const stopCountdown = useCallback(() => {
+    setReward(current => current?.countdown ? { ...current, countdown: 0 } : current);
+  }, []);
+
+  useEffect(() => {
+    if (!reward?.countdown) return;
+    const timer = window.setTimeout(() => {
+      if (document.hidden) return stopCountdown();
+      if (reward.countdown === 1) nextTask();
+      else setReward({ ...reward, countdown: reward.countdown - 1 });
+    }, 1000);
+    return () => window.clearTimeout(timer);
+  }, [reward, nextTask, stopCountdown]);
+
   const startScenario = (s: ScenarioConfig) => {
     setScenario(s);
     run.current = { done: [], drops: 0 };
@@ -188,7 +210,7 @@ export default function SessionPage() {
     if (win) {
       if (test) setDemoGarden(win.state);
       else setState(() => win.state);
-      setReward({ event: win.event, last, done: [...r.done] });
+      setReward({ event: win.event, last, done: [...r.done], countdown: last || document.hidden ? 0 : 5 });
     }
   };
 
@@ -244,19 +266,20 @@ export default function SessionPage() {
     setTestAmount(0);
   }, [stopVoice]);
   const interruptSetup = useCallback(() => {
+    stopCountdown();
     if (setup.measuring) resetSetup();
     else if (setup.countdown) setSetup({ step: "done", measuring: false });
-  }, [setup, resetSetup]);
+  }, [setup, resetSetup, stopCountdown]);
   const pause = ex.pause;
   useEffect(() => {
     const hide = () => {
       if (!document.hidden) return;
       if (step === "play") pause();
-      if (step === "calibrate") interruptSetup();
+      if (step === "calibrate" || reward) interruptSetup();
     };
     document.addEventListener("visibilitychange", hide);
     return () => document.removeEventListener("visibilitychange", hide);
-  }, [step, pause, interruptSetup]);
+  }, [step, reward, pause, interruptSetup]);
 
   const finish = () => {
     interruptSetup();
@@ -571,11 +594,9 @@ export default function SessionPage() {
           title={reward.last ? "Разминка пройдена" : `Готово: ${action.title.toLowerCase()}`}
           done={reward.last ? reward.done.map((a) => actionById(a).title) : undefined}
           more={reward.last ? "Ещё разминка" : `Дальше: ${actionById(steps[idx + 1]).title.toLowerCase()}`}
-          onMore={() => {
-            setReward(null);
-            if (reward.last) setStep("choose");
-            else begin(idx + 1);
-          }}
+          countdown={reward.countdown}
+          onPause={stopCountdown}
+          onMore={nextTask}
           onFinish={finish}
         />
       )}

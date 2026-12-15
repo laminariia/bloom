@@ -77,9 +77,15 @@ def check(page):
           __bloomFixture.sample = sample;
         }""", [value, move])
 
-    def calibrate(move):
+    def calibrate(move, automatic=False):
         sample(0, move)
-        page.get_by_role("button", name="Измерить покой").click()
+        start = page.get_by_role("button", name="Измерить покой")
+        if automatic:
+            expect(page.get_by_text("Замер покоя через 5 с")).to_be_visible()
+            expect(page.get_by_role("heading", name="Рука в покое")).to_be_visible(timeout=8000)
+            expect(start).to_have_count(0)
+        else:
+            start.click()
         expect(page.get_by_role("heading", name="Комфортный предел")).to_be_visible(timeout=10000)
         expect(page.get_by_role("button", name="Измерить движение")).to_have_count(0)
         page.wait_for_timeout(1800)
@@ -115,8 +121,7 @@ def check(page):
     calibrate("handToMouth")
     for n in range(1, 5):
         rep(n, last=n == 4)
-    page.get_by_role("button", name="Дальше:", exact=False).click()
-    calibrate("abduction")
+    calibrate("abduction", automatic=True)
     rep(1)
     page.evaluate("""() => {
       window.__bloomTestHidden = true;

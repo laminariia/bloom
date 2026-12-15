@@ -16,12 +16,14 @@ interface Props {
   done?: string[];
   /** Подпись главной кнопки. */
   more: string;
+  countdown: number;
+  onPause: () => void;
   onMore: () => void;
   onFinish: () => void;
 }
 
 /** Награда за шаг или за всю разминку: капли и что изменилось в саду. Изменение довышивается на глазах. */
-export function RewardModal({ event, garden, title, done, more, onMore, onFinish }: Props) {
+export function RewardModal({ event, garden, title, done, more, countdown, onPause, onMore, onFinish }: Props) {
   const first = useRef<HTMLButtonElement>(null);
   useEffect(() => first.current?.focus(), []);
   const plot = event.plotId !== null ? garden.plots.find((p) => p.id === event.plotId) : null;
@@ -84,11 +86,18 @@ export function RewardModal({ event, garden, title, done, more, onMore, onFinish
             Из них {event.bonus} — за серию в игре
           </motion.p>
         )}
-        <p className="mt-5 text-lg">Отдохните. Продолжайте, когда будете готовы.</p>
+        {countdown > 0 ? (
+          <p role="status" className="tabular mt-5 text-xl font-bold">Замер покоя через {countdown} с</p>
+        ) : (
+          <p className="mt-5 text-lg">Отдохните. Продолжайте, когда будете готовы.</p>
+        )}
         <div className="mt-4 grid gap-3">
           <button ref={first} className="btn btn-primary" onClick={onMore}>
             {more}
           </button>
+          {countdown > 0 && (
+            <button className="btn btn-quiet" onClick={onPause}>Остановить отсчёт</button>
+          )}
           <button className="btn btn-quiet" onClick={onFinish}>
             Завершить занятие
           </button>
