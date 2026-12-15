@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { useIsPresent } from "framer-motion";
 import { Pause, RotateCcw, SkipForward } from "lucide-react";
 import type { Arm, Calibration as Cal } from "@/types";
-import { CalibrationCapture, type Quality } from "@/services/movementAnalyzer";
+import { CalibrationCapture, type CalibrationStatus } from "@/services/movementAnalyzer";
 import { taskRule, type ActionConfig, type ExerciseConfig } from "@/config/exercises";
 import type { Register } from "@/hooks/usePoseDetection";
 import { qualityHint, rangeInstruction, restInstruction } from "@/lib/hints";
@@ -34,9 +34,10 @@ export function Calibration({ arm, exercise, action, register, setup, onSetup, o
   const present = useIsPresent();
   const capture = useRef<CalibrationCapture | null>(null);
   const [result, setResult] = useState<Cal | null>(null);
-  const [progress, setProgress] = useState(0);
-  const [quality, setQuality] = useState<Quality>("ok");
-  const hint = qualityHint(quality, arm);
+  const [frame, setFrame] = useState<CalibrationStatus | null>(null);
+  const progress = frame?.progress ?? 0;
+  const phase = frame?.phase ?? (test && step === "max" ? "move" : "lower");
+  const hint = qualityHint(frame?.quality, arm);
 
   useEffect(() => {
     if (!measuring || !present) return;
@@ -46,8 +47,7 @@ export function Calibration({ arm, exercise, action, register, setup, onSetup, o
     return register((f) => {
       if (finished || document.hidden) return;
       const next = attempt.update(f.landmarks, f.t, f.aspect);
-      setQuality(next.quality);
-      setProgress(next.progress);
+      setFrame(next);
       if (next.step === step) return;
       finished = true;
       // Граница этапов — пауза. Пользователь сам решает, продолжать ли замер.
@@ -58,9 +58,8 @@ export function Calibration({ arm, exercise, action, register, setup, onSetup, o
   }, [measuring, present, step, register, onSetup]);
 
   const start = () => {
-    if (step === "rest") capture.current = new CalibrationCapture(exercise, arm);
-    setProgress(0);
-    setQuality("ok");
+    if (step === "rest") capture.current = new CalibrationCapture(exercise, arm, test);
+    setFrame(null);
     onSetup({ step, measuring: true });
   };
   const reset = () => {
@@ -70,7 +69,7 @@ export function Calibration({ arm, exercise, action, register, setup, onSetup, o
   };
   const title = {
     rest: "Рука в покое",
-    max: "Комфортный предел",
+    max: measuring && phase === "return" ? "Верните руку в покой" : "Комфортный предел",
     failed: "Замер не получился",
     done: "Проверьте настройку",
   }[step];
@@ -107,7 +106,10 @@ export function Calibration({ arm, exercise, action, register, setup, onSetup, o
         </p>
       ) : (
         <div className="mt-3 grid gap-4">
-          <p className="text-xl">{step === "rest" ? restInstruction : rangeInstruction(exercise.id)}</p>
+          <p className="text-xl">{step === "rest" ? restInstruction
+            : measuring && phase === "lower" ? "После выбора опустите обе руки и дождитесь подсказки."
+            : measuring && phase === "return" ? "Положение записано. Плавно опустите руку."
+            : rangeInstruction(exercise.id)}</p>
           <p className="text-lg text-ink-soft">
             {step === "rest"
               ? "Сначала измерим положение в покое, затем движение в удобных для вас пределах."
@@ -118,10 +120,23 @@ export function Calibration({ arm, exercise, action, register, setup, onSetup, o
           </p>}
           {measuring ? (
             <>
-              <div className="h-5 overflow-hidden rounded-full bg-aida" role="progressbar" aria-valuenow={Math.round(progress * 100)} aria-label="Замер движения">
-                <div className="h-full rounded-full bg-leaf" style={{ width: `${progress * 100}%` }} />
-              </div>
-              <p role="status" className="text-lg">{hint ?? (progress > 0 ? "Измеряем. Оставайтесь так, пока удобно." : "Ждём устойчивого положения. Всегда можно пропустить шаг.")}</p>
+              {frame?.amplitude !== undefined && (
+                <p className="tabular text-lg">Амплитуда сейчас {degrees
+                  ? Math.round(frame.amplitude) + "°"
+                  : Math.round(frame.amplitude * 100) + "% от ширины плеч"}</p>
+              )}
+              {phase !== "return" && (
+                <div>
+                  <p className="mb-1 text-lg">Подтверждение положения</p>
+                  <div className="h-5 overflow-hidden rounded-full bg-aida" role="progressbar" aria-valuenow={Math.round(progress * 100)} aria-label="Подтверждение положения">
+                    <div className="h-full rounded-full bg-leaf" style={{ width: `${progress * 100}%` }} />
+                  </div>
+                </div>
+              )}
+              <p role="status" className="text-lg">{hint ?? (phase === "return" ? "Ждём возвращения в исходное положение."
+                : progress > 0 ? "Оставайтесь так, пока удобно."
+                : phase === "lower" ? "Ждём, когда обе руки будут опущены."
+                : "Двигайтесь в своём темпе. Можно остановиться или пропустить задание.")}</p>
               <button type="button" className="btn btn-quiet" onClick={reset}>
                 <Pause className="size-6" aria-hidden /> Остановить замер
               </button>

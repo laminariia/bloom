@@ -1,7 +1,7 @@
 // Самопроверка movementAnalyzer: node scripts/analyzer.check.ts
 import assert from "node:assert/strict";
 import {
-  MovementAnalyzer, abductionAngle, calibrationFromSamples, calibrationOk, measure, syntheticPose, targetPoint, testCalibration, type Landmark,
+  CalibrationCapture, MovementAnalyzer, abductionAngle, calibrationFromSamples, calibrationOk, measure, syntheticPose, targetPoint, testCalibration, type Landmark,
 } from "../src/services/movementAnalyzer.ts";
 import { pointer } from "../src/lib/handPointer.ts";
 import { ACTIONS, EXERCISES, taskRule, type ExerciseConfig, type TaskRule } from "../src/config/exercises.ts";
@@ -223,6 +223,35 @@ for (const aspect of [1, 4 / 3]) {
   const away = body({ x: 0.4, y: 0.3 });
   away[11] = { ...away[11], visibility: 0.1 };
   assert.equal(pointer(away, 1, -1), "away");
+}
+
+
+for (const ex of EXERCISES) for (const arm of ["left", "right"] as const) {
+  const capture = new CalibrationCapture(ex, arm);
+  let t = 0;
+  const feed = (amount: number | null, n: number) => {
+    const pose = amount === null ? null : syntheticPose(ex.id, arm, amount);
+    let frame = capture.update(pose, t += 80, 1);
+    for (let i = 1; i < n; i++) frame = capture.update(pose, t += 80, 1);
+    return frame;
+  };
+  assert.equal(feed(1, 60).step, "rest");
+  assert.equal(feed(0, 20).step, "max");
+  assert.equal(feed(1, 60).progress, 0, "жест на второй кнопке");
+  assert.equal(feed(0, 80).phase, "move");
+  feed(0.65, 10);
+  assert.equal(feed(null, 4).progress, 0);
+  feed(0.65, 10);
+  t += 1000;
+  assert.equal(feed(0.65, 1).progress, 0);
+  assert.equal(feed(0, 10).phase, "move");
+  for (let i = 1; i <= 60; i++) assert.equal(feed(i / 100, 1).step, "max");
+  assert.equal(feed(0.7, 25).phase, "return");
+  feed(1, 1);
+  const result = feed(0, 12).calibration;
+  assert.ok(result);
+  assert.equal(result.max, measure(ex.id, syntheticPose(ex.id, arm, 0.7), arm, 1, ex.minVisibility).value);
+  if (ex.id === "crossReach") assert.ok(result.depth);
 }
 
 console.log("movementAnalyzer: all checks passed");

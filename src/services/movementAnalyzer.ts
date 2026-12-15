@@ -438,73 +438,87 @@ export function calibrationOk(c: Calibration, cfg: ExerciseConfig) {
 
 const WINDOW_MS = 1500;
 export interface CalibrationStatus {
+  phase: "lower" | "move" | "return";
+  amplitude?: number;
   step: "rest" | "max" | "failed" | "done";
   progress: number;
   quality: Quality;
   calibration: Calibration | null;
 }
 
-/**
- * Одна попытка. Сохраняем только скалярные замеры окна, без кадров и точек позы.
- * Между этапами можно отдыхать сколько угодно. Потеря видимости внутри окна
- * прерывает попытку. Повтор запускается новым экземпляром по выбору человека.
- */
+/** После каждой кнопки ждём опущенных рук. Храним только измерения, без видеокадров. */
 export class CalibrationCapture {
   private cfg: ExerciseConfig;
   private arm: Arm;
-  private status: CalibrationStatus = { step: "rest", progress: 0, quality: "ok", calibration: null };
+  private status: CalibrationStatus = { step: "rest", phase: "lower", progress: 0, quality: "ok", calibration: null };
   private samples: { t: number; value: number; depth: number }[] = [];
-  private start: number | null = null;
+  private best: Calibration | null = null;
+  private demo: boolean;
   private rest = 0;
   private restDepth = 0;
 
-  constructor(cfg: ExerciseConfig, arm: Arm) {
+  constructor(cfg: ExerciseConfig, arm: Arm, demo = false) {
+    this.demo = demo;
     this.cfg = cfg;
     this.arm = arm;
   }
 
-  private transition(step: CalibrationStatus["step"], quality: Quality = "ok", calibration: Calibration | null = null) {
+  private transition(step: CalibrationStatus["step"], phase: CalibrationStatus["phase"], quality: Quality = "ok") {
     this.samples = [];
-    this.start = null;
-    this.status = { step, quality, progress: step === "done" ? 1 : 0, calibration };
+    this.status = { step, phase, quality, progress: step === "done" ? 1 : 0, calibration: step === "done" ? this.best : null };
     return this.status;
   }
 
   update(landmarks: Landmark[] | null, t: number, aspect: number): CalibrationStatus {
-    const { step } = this.status;
+    const { step, phase } = this.status;
     if (step === "done" || step === "failed") return this.status;
     const last = this.samples.at(-1);
-    if (!Number.isFinite(t) || (last && (t <= last.t || t - last.t > MAX_FRAME_GAP_MS))) {
-      return this.transition("failed", "unstable");
-    }
+    if (!Number.isFinite(t) || (last && (t <= last.t || t - last.t > MAX_FRAME_GAP_MS)))
+      return this.transition(step, phase, "unstable");
     const m = measure(this.cfg.id, landmarks, this.arm, aspect, this.cfg.minVisibility);
-    if (m.value === null || m.quality !== "ok") return this.transition(last ? "failed" : step, m.quality);
-    if (!isPlausibleValue(this.cfg.id, m.value)) return this.transition("failed", "unstable");
-    // Пока рука ещё в покое, можно не спешить с движением.
-    if (step === "max" && !last && Math.abs(m.value - this.rest) < this.cfg.minCalibrationRange / 2)
-      return this.transition(step);
-    this.start ??= t;
-    this.samples.push({ t, value: m.value, depth: m.hand?.y ?? 0 });
-    while (this.samples.length > 1 && t - this.samples[1].t >= WINDOW_MS) this.samples.shift();
+    if (!landmarks || m.value === null || m.quality !== "ok") return this.transition(step, phase, m.quality);
+    const value = m.value;
+    if (!isPlausibleValue(this.cfg.id, value)) return this.transition(step, phase, "unstable");
+
+    const { s, o, w } = sideIdx(this.arm);
+    const shoulder = landmarks[s], opposite = landmarks[o];
+    const width = Math.hypot((shoulder.x - opposite.x) * aspect, shoulder.y - opposite.y);
+    const height = (landmarks[w].y - shoulder.y) / width;
+    const other = landmarks[sideIdx(this.arm === "left" ? "right" : "left").w];
+    const otherRaised = seen(other, this.cfg.minVisibility) && other.y - opposite.y <= 0.75 * width;
+    const delta = value - this.rest;
+    const amplitude = step === "max" && phase !== "lower" ? Math.max(0, delta) : undefined;
+    const range = this.cfg.minCalibrationRange;
+    const atRest = height >= 0.9 && !otherRaised;
+    const returning = this.best && atRest && Math.abs(delta) <= (this.best.max - this.rest) * this.cfg.returnFraction;
+    const eligible = phase === "lower" ? atRest && (step === "rest" || Math.abs(delta) <= range / 2)
+      : returning || (this.best ? value > this.best.max : delta >= range);
+    if (!eligible) return { ...this.transition(step, phase), amplitude };
+
+    const depth = m.hand?.y ?? height;
+    if (this.samples.some(sample => Math.abs(sample.value - value) > range * 0.4 ||
+      Math.abs(sample.depth - depth) > 0.12)) this.samples = [];
+    this.samples.push({ t, value, depth });
     const elapsed = t - this.samples[0].t;
-    if (elapsed < WINDOW_MS) return { ...this.status, quality: "ok", progress: elapsed / WINDOW_MS };
+    const short = returning || (step === "max" && phase === "lower");
+    const progress = Math.min(1, elapsed / (short ? 400 : WINDOW_MS), this.samples.length / (short ? 3 : 10));
+    if (progress < 1) return { ...this.status, quality: "ok", progress, amplitude };
+    if (returning) return this.transition("done", phase);
+    if (short) return this.transition("max", "move");
+
     const center = stableCenter(this.samples.map(s => s.value), this.cfg);
-    const depth = this.cfg.id === "crossReach" ? stableCenter(this.samples.map(s => s.depth), this.cfg) : 0;
-    if (center === null || depth === null) {
-      // Окно сначала может захватить движение по пути к пределу. Не продлеваем попытку бесконечно.
-      if (step === "max" && t - this.start < 2 * WINDOW_MS)
-        return { ...this.status, quality: "unstable", progress: 0 };
-      return this.transition("failed", "unstable");
-    }
+    const centerDepth = this.cfg.id === "crossReach" ? stableCenter(this.samples.map(s => s.depth), this.cfg) : 0;
+    if (center === null || centerDepth === null) return this.transition(step, phase, "unstable");
     if (step === "rest") {
       this.rest = center;
-      this.restDepth = depth;
-      return this.transition("max");
+      this.restDepth = centerDepth;
+      return this.transition("max", this.demo ? "move" : "lower");
     }
     const cal: Calibration = { arm: this.arm, movement: this.cfg.id, date: new Date().toISOString(), rest: this.rest, max: center };
-    if (!calibrationOk(cal, this.cfg)) return this.transition("failed", "unstable");
-    if (this.cfg.id === "crossReach") cal.depth = { rest: this.restDepth, max: depth };
-    return this.transition("done", "ok", cal);
+    if (!calibrationOk(cal, this.cfg)) return this.transition(step, phase, "unstable");
+    if (this.cfg.id === "crossReach") cal.depth = { rest: this.restDepth, max: centerDepth };
+    this.best = cal;
+    return this.transition(this.demo ? "done" : "max", "return");
   }
 }
 
