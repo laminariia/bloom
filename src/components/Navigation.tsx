@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import Image from "next/image";
 import { usePathname } from "next/navigation";
 import { Flower2, ChartColumn, CircleCheck } from "lucide-react";
 import { useGarden, useHydrated, useStorageError } from "@/hooks/useGarden";
@@ -50,8 +51,16 @@ export function Navigation() {
     <>
       <header className="sticky top-0 z-30 bg-aida">
         <div className="mx-auto flex h-18 max-w-6xl items-center justify-between gap-4 px-4 sm:px-6">
-          <Link href="/" className="text-2xl font-bold tracking-tight text-leaf-deep">
-            Bloom
+          <Link href="/" className="inline-flex min-h-14 items-center">
+            <Image
+              src={`${process.env.NEXT_PUBLIC_BASE_PATH}/bloom-logo.webp`}
+              alt="Bloom"
+              width={132}
+              height={44}
+              className="h-auto w-24 max-[360px]:w-20 lg:w-[132px]"
+              unoptimized
+              loading="eager"
+            />
           </Link>
           <nav aria-label="Основная" className="hidden gap-2 sm:flex">
             {links("flex min-h-12 items-center gap-2 rounded-2xl px-5 text-lg font-semibold transition-colors")}
