@@ -63,7 +63,7 @@ export function Navigation() {
             />
           </Link>
           <nav aria-label="Основная" className="hidden gap-2 sm:flex">
-            {links("flex min-h-12 items-center gap-2 rounded-2xl px-5 text-lg font-semibold transition-colors")}
+            {links("flex min-h-12 items-center gap-2 rounded-2xl px-2 md:px-5 text-lg font-semibold transition-colors")}
           </nav>
           <div aria-live="polite" className="flex items-center gap-2">
             {hydrated && (
