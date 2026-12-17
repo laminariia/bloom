@@ -178,9 +178,19 @@ function FarmPage({ demo }: { demo: boolean }) {
       setMessage("Действие недоступно. Проверьте баланс или состояние грядки.");
       return;
     }
+    const active=document.activeElement;
+    const dialog=active instanceof HTMLElement ? active.closest<HTMLDialogElement>("#garden-window[open]") : null;
     if (demo) setSandbox(next);
     else setState(state => ({ ...state, farm: next }));
     setMessage(message ?? "");
+    if (dialog && active instanceof HTMLElement) requestAnimationFrame(() => {
+      // A sale, planting or purchase can remove/disable the pressed button.
+      // Keep keyboard focus in the window; never steal it from a seed reveal.
+      if (dialog.open && (!active.isConnected || active.matches(":disabled")) &&
+          (document.activeElement===document.body || document.activeElement===active)) {
+        dialog.querySelector<HTMLButtonElement>("[data-dialog-close]")?.focus({preventScroll:true});
+      }
+    });
   }
 
   function openSeed() {
