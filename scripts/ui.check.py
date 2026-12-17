@@ -60,6 +60,43 @@ for (const file of ['gestures','focus']) {
     page.wait_for_url(re.compile(re.escape(BASE)+r"/session/?$"))
     print("Synthetic series -> visible garden focus -> session link OK")
 
+def inside_world(layer):
+    assert layer.evaluate("""el=>{
+      const frame=document.querySelector('[data-garden-frame]').getBoundingClientRect(), r=el.getBoundingClientRect();
+      return r.width>0 && r.height>0 && r.left>=frame.left-2 && r.top>=frame.top-2 &&
+        r.right<=frame.right+2 && r.bottom<=frame.bottom+2;
+    }"""), "Game window escaped the garden frame"
+
+def check_world(page):
+    """Every plot is usable without page scroll in the default game view."""
+    boxes=page.locator('button[aria-label^="Грядка "]').evaluate_all("""beds=>beds.map(b=>{
+      const r=b.getBoundingClientRect(), x=r.left+r.width/2, y=r.top+r.height/2;
+      return [b.getAttribute('aria-label'),Math.round(r.width),Math.round(r.height),
+        b.contains(document.elementFromPoint(x,y))];
+    })""")
+    assert len(boxes)==8 and all(w>=44 and h>=44 and hit for _,w,h,hit in boxes), boxes
+    frame=page.get_by_role("region",name="Игровое окно сада")
+    expect(frame.get_by_role("button",name="Меню",exact=True)).to_be_visible()
+    inspect=frame.get_by_role("button",name="Семена",exact=True)
+    inspect.click()
+    layer=page.get_by_role("dialog",name="Семена")
+    expect(layer).to_be_visible()
+    inside_world(layer)
+    assert layer.evaluate("el=>el.contains(document.activeElement)")
+    page.keyboard.press("Escape")
+    expect(layer).not_to_be_visible()
+    expect(inspect).to_be_focused()
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+
+def close_drawer(page):
+    """Return to the scene from a game panel; never dismiss another dialog by mistake."""
+    close=page.locator("#garden-window[open]").get_by_role("button",name="Закрыть",exact=True)
+    if close.is_visible(): close.click()
+
+def show_panel(page,label):
+    close_drawer(page)
+    page.get_by_role("button",name=label,exact=True).click()
+
 def run(browser, phone=False):
     errors, external = [], []
     size = dict(width=375, height=812) if phone else dict(width=1366,height=840)
@@ -96,14 +133,17 @@ def run(browser, phone=False):
         plot(3).wait_for()
         expect(plot(2)).to_have_accessible_name("Грядка 2. Звёздный плод, можно собрать")
         expect(page.get_by_role("button",name=re.compile(r"Морковь",re.I))).to_have_count(0)
+        check_world(page)
         shot("home")
         if not phone:
             click(plot(1))
             page.get_by_role("button",name=re.compile(r"^Собрать и продать за ")).click()
+            show_panel(page,"Семена")
             page.get_by_role("button",name=re.compile(r"^Открыть пакет")).click()
-            popup = page.get_by_role("dialog")
+            popup = page.get_by_role("dialog").last
             expect(popup.get_by_role("heading")).to_be_visible()
             popup.get_by_role("button",name="К саду").click()
+            close_drawer(page)
             click(plot(3))
             page.get_by_role("button",name=re.compile(r"^Посадить · Клубника")).click()
             page.wait_for_function("""() => {
@@ -117,8 +157,10 @@ def run(browser, phone=False):
             print("Garden harvest, seed pack, planting and reload OK")
 
             visit("/?demo=1")
-            page.get_by_role("heading",name="Панель защиты").wait_for()
             expect(plot(4)).to_have_accessible_name("Грядка 4. Ледяная роза, можно собрать")
+            check_world(page)
+            show_panel(page,"Панель защиты")
+            page.get_by_role("heading",name="Панель защиты").wait_for()
             expect(page.get_by_label("Семя для показа").locator('option[value="starfruit"]')).to_have_text("Звёздный плод")
             expect(page.get_by_label("Семя для показа").locator('option[value="carrot"]')).to_have_count(0)
             page.get_by_label("Семя для показа").select_option("frost")
@@ -127,7 +169,7 @@ def run(browser, phone=False):
             canvas = popup.locator("canvas")
             expect(canvas).to_be_visible()
             page.wait_for_function("""() => {
-                const canvas = document.querySelector("dialog[open] canvas");
+                const canvas = document.querySelector("dialog[open][data-kind] canvas");
                 if (!canvas) return false;
                 const pixels = canvas.getContext("2d")?.getImageData(0, 0, canvas.width, canvas.height).data;
                 return pixels?.some((value, index) => index % 4 === 3 && value === 255);
@@ -135,17 +177,21 @@ def run(browser, phone=False):
             popup.get_by_role("button",name="К саду").click()
             press("+1 000 монет")
             press("Удача +1")
-            press("Удача")
+            show_panel(page,"Удача")
             expect(page.get_by_role("heading",name="Удача · уровень 2")).to_be_visible()
+            close_drawer(page)
             click(plot(7))
             press("Открыть за 300 монет")
+            close_drawer(page)
             click(plot(8))
             expect(button("Открыть за 550 монет")).to_be_enabled()
+            show_panel(page,"Панель защиты")
             page.get_by_label("Семя для показа").select_option("orbit")
             press("Показать выпадение")
             expect(popup.get_by_role("heading",name="Садовая туманность")).to_be_visible()
             shot("mythic")
             popup.get_by_role("button",name="К саду").click()
+            close_drawer(page)
             click(plot(6))
             terrain = page.locator('section[aria-label="Грядки"] > canvas')
             # Motion is reduced here. Only a change to the terrain should change this frame.
@@ -155,19 +201,25 @@ def run(browser, phone=False):
             press("Показать середину роста")
             expect(page.get_by_text(re.compile(r"Молодое растение · до урожая"))).to_be_visible()
             press("Пропустить рост")
+            close_drawer(page)
             expect(plot(6)).to_have_accessible_name(re.compile("можно собрать"))
+            click(plot(6))
             assert terrain.evaluate("c => c.toDataURL()") != original
             press("Собрать и продать за 240 монет")
+            close_drawer(page)
             expect(plot(6)).to_have_accessible_name(re.compile("Посадить"))
             page.wait_for_function("""frame => document.querySelector('section[aria-label="Грядки"] > canvas').toDataURL() === frame""", arg=original)
-            press("Рынок")
+            show_panel(page,"Рынок")
             boost = page.get_by_role("button",name=re.compile(r"^Купить Ускоритель роста за "))
             boost.click()
             expect(button("Ускоритель роста куплен")).to_be_disabled()
+            show_panel(page,"Панель защиты")
             press("Следующий день")
+            show_panel(page,"Рынок")
             expect(boost).to_be_enabled()
             shot("farm-demo")
             assert saved == saved_garden()
+            show_panel(page,"Меню")
             click(page.get_by_role("link",name="Выйти из демо"))
             page.wait_for_url(BASE+"/")
             expect(page.get_by_role("heading",name="Панель защиты")).to_have_count(0)
@@ -175,6 +227,7 @@ def run(browser, phone=False):
             print("Demo effects, beds, growth skip, market refresh and storage isolation OK")
         press("Жесты")
         press("Ладонь")
+        inside_world(page.get_by_role("dialog",name="Управление рукой"))
         shot("training")
         page.keyboard.press("Escape")
         assert page.evaluate("requests") == 0
@@ -243,6 +296,7 @@ def run(browser, phone=False):
         page.wait_for_url(BASE+"/")
         assert page.evaluate("requests") == 0
         assert saved_garden() == before_test
+        show_panel(page,"Меню")
         click(page.get_by_role("link",name="Прогресс",exact=True))
         page.get_by_text("История занятий").wait_for()
         shot("progress")
@@ -325,16 +379,55 @@ def run(browser, phone=False):
         context.close()
         assert not errors and not (set(external) - {"odml.pa.googleapis.com"})
 
+def check_game_input(browser):
+    """Exercise disappearing controls and a refused camera without using a real device."""
+    page=browser.new_page(viewport={"width":375,"height":812},reduced_motion="reduce")
+    page.add_init_script("""Object.defineProperty(navigator.mediaDevices,'getUserMedia',{value:
+        ()=>new Promise((_,reject)=>{window.denyQA=()=>reject(new DOMException('test','NotAllowedError'));})});""")
+    try:
+        page.goto(BASE+"/")
+        bed=page.get_by_role("button",name=re.compile(r"^Грядка 1\b"))
+        bed.press("Enter")
+        layer=page.get_by_role("dialog")
+        # A square canvas once spilled out of its short preview, hiding the description and price.
+        canvas=layer.locator("canvas").first
+        assert canvas.evaluate("""c=>{const r=c.getBoundingClientRect(),p=c.parentElement.getBoundingClientRect();
+          return r.width>0 && r.height>0 && r.left>=p.left-1 && r.right<=p.right+1 &&
+            r.top>=p.top-1 && r.bottom<=p.bottom+1;}""")
+        layer.get_by_role("button",name=re.compile("^Собрать и продать")).press("Enter")
+        # A repeated Enter on a disappeared action must not spend another item.
+        close=layer.get_by_role("button",name="Закрыть",exact=True)
+        expect(close).to_be_focused()
+        page.keyboard.press("Tab")
+        expect(layer.get_by_role("button",name=re.compile("^Посадить"))).to_be_focused()
+        page.keyboard.press("Shift+Tab")
+        expect(close).to_be_focused()
+        page.keyboard.press("Escape")
+        expect(bed).to_be_focused()
+        trigger=page.get_by_role("button",name="Жесты",exact=True)
+        trigger.click()
+        page.get_by_role("button",name="Включить и попробовать").click()
+        page.wait_for_function("typeof window.denyQA === 'function'")
+        page.evaluate("window.denyQA()")
+        expect(page.get_by_role("status").filter(has_text="Браузер запретил доступ")).to_be_visible()
+        page.keyboard.press("Escape")
+        expect(trigger).to_be_focused()
+        print("Plot preview contained, keyboard sale and denied gesture camera focus restored OK")
+    finally:
+        page.close()
+
 def check_seed_reveal(browser):
     page = browser.new_page(viewport={"width":375,"height":812},reduced_motion="no-preference")
     errors = []
     page.on("pageerror",lambda error: errors.append(str(error)))
     try:
         page.goto(BASE+"/?demo=1")
+        show_panel(page,"Панель защиты")
         page.locator("#demo-seed").select_option("orbit")
         page.get_by_role("button",name="Показать выпадение").click()
-        dialog = page.get_by_role("dialog")
+        dialog = page.get_by_role("dialog").last
         expect(dialog.get_by_role("heading")).to_have_count(0)
+        inside_world(dialog)
         dialog.get_by_role("button",name="Пропустить").click()
         expect(dialog.get_by_role("heading",name="Садовая туманность")).to_be_visible()
         expect(dialog.get_by_role("button",name="Звук анимации")).to_have_attribute("aria-pressed","false")
@@ -343,9 +436,11 @@ def check_seed_reveal(browser):
         expect(dialog.get_by_role("heading",name="Садовая туманность")).to_be_visible(timeout=10000)
         assert dialog.evaluate("el=>el.scrollWidth<=el.clientWidth && el.scrollHeight<=el.clientHeight")
         dialog.get_by_role("button",name="К саду").click()
+        show_panel(page,"Семена")
         expect(page.get_by_text("Садовая туманность ×1",exact=True)).to_be_visible()
         assert page.evaluate("localStorage.getItem('bloom.garden.v1')") is None
         page.goto(BASE+"/")
+        show_panel(page,"Семена")
         page.get_by_role("button",name=re.compile("^Открыть пакет")).click()
         saved=page.evaluate("localStorage.getItem('bloom.garden.v1')")
         dialog.get_by_role("button",name="Повторить").click(timeout=10000)
@@ -360,6 +455,7 @@ def check_seed_reveal(browser):
 if __name__ == "__main__":
     with sync_playwright() as pw:
         chrome=pw.chromium.launch(channel="chrome",headless=True,args=["--use-fake-device-for-media-stream","--disable-background-networking"])
+        check_game_input(chrome)
         check_seed_reveal(chrome)
         for small in [True, False]:
             run(chrome,small)
