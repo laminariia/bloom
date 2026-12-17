@@ -23,7 +23,7 @@ interface Ctx {
   setControl: (c: HandsControl | null) => void;
   release: () => void;
   turnOff: () => void;
-  settings: () => void;
+  settings: (trigger: HTMLButtonElement) => void;
   mode: Mode | null;
   hint: string;
 }
@@ -79,6 +79,7 @@ export function HandsFreeProvider({ children }: { children: React.ReactNode }) {
     return () => setCursorHosts(hosts => hosts.filter(host => host !== entry));
   }, []);
   const dialog = useRef<HTMLDialogElement>(null);
+  const settingsOpener = useRef<{ button: HTMLButtonElement; scope: Element | null } | null>(null);
   const active = cam.status === "active";
   const menu = open || !control || control.cursor;
   const screen = open ? "settings" : control?.screen ?? path;
@@ -119,8 +120,23 @@ export function HandsFreeProvider({ children }: { children: React.ReactNode }) {
       unpin();
     };
   }, [open]);
-  const settings = () => { if (mode) setChoice(mode); setOpen(true); };
-  const closeSettings = () => { dialog.current?.close(); setOpen(false); };
+  const settings = (button: HTMLButtonElement) => {
+    settingsOpener.current = { button, scope: button.closest("[data-garden-frame], header, main") };
+    if (mode) setChoice(mode);
+    setOpen(true);
+  };
+  const closeSettings = () => {
+    dialog.current?.close();
+    setOpen(false);
+    const opener = settingsOpener.current;
+    // Changing camera status can replace the button that opened native settings.
+    requestAnimationFrame(() => {
+      if (document.activeElement !== document.body || dialog.current?.open || !opener) return;
+      const target = opener.button.isConnected ? opener.button :
+        opener.scope?.querySelector<HTMLButtonElement>("[data-camera-settings]");
+      target?.focus({ preventScroll: true });
+    });
+  };
   const cancel = () => { turnOff(); closeSettings(); };
   const status = detectionError ?? (
     poseStatus === "loading" ? "Загружаем распознавание…" :
@@ -199,12 +215,12 @@ export function CameraTools({session = false, mirror = true}: {session?:boolean;
   const {setVideo} = cam;
   const active = cam.status === "active";
   if (!active && cam.status !== "requesting") return session ? null :
-    <button className="btn btn-quiet min-h-14 gap-2 px-3 text-lg" onClick={settings}>
+    <button className="btn btn-quiet min-h-14 gap-2 px-3 text-lg" data-camera-settings="" onClick={event => settings(event.currentTarget)}>
       <Hand aria-hidden className="size-6 max-[410px]:hidden"/>Жесты
     </button>;
   return <div className="flex flex-wrap items-center justify-center gap-2 max-sm:mx-auto max-sm:gap-1">
     {active && mirror && <video ref={setVideo} autoPlay playsInline muted className="size-14 -scale-x-100 rounded-full bg-ink object-cover"/>}
-    {(!session || mirror) && <button className="btn btn-quiet min-h-14 px-3 text-lg" onClick={settings}>{mode ? "Жесты" : "Настроить жесты"}</button>}
+    {(!session || mirror) && <button className="btn btn-quiet min-h-14 px-3 text-lg" data-camera-settings="" onClick={event => settings(event.currentTarget)}>{mode ? "Жесты" : "Настроить жесты"}</button>}
     {mode && (mode !== "dwell" || hint) && mirror && <span className="order-last w-full text-center text-base font-semibold sm:w-64 sm:text-left">{hint || "1 — дальше · 2 — нажать"}</span>}
     <button className="btn btn-stop min-h-14 gap-2 px-3 text-lg" aria-label={active ? "Выключить камеру" : "Отменить запрос"} onClick={turnOff}>
       <CameraOff aria-hidden className="size-5"/>{active ? <><span className="sm:hidden">Выключить</span><span className="max-sm:hidden">Выключить камеру</span></> : "Отменить запрос"}
