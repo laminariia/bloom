@@ -56,7 +56,7 @@ export const EXERCISES: ExerciseConfig[] = [
     title: "Рука в сторону",
     steps: "в сторону, задержать, вниз",
     instruction: "Медленно отведите руку в сторону, задержите и опустите",
-    calibrateMax: "Отведите руку в сторону настолько, насколько удобно и не больно. Задержите на 3 секунды.",
+    calibrateMax: "Отведите руку в сторону настолько, насколько удобно и не больно.",
     minCalibrationRange: 12, // градусы
     maxJump: 45,
   },
@@ -66,7 +66,7 @@ export const EXERCISES: ExerciseConfig[] = [
     title: "Рука вперёд",
     steps: "вперёд перед собой, задержать, вниз",
     instruction: "Медленно поднимите прямую руку вперёд перед собой, задержите и опустите",
-    calibrateMax: "Поднимите руку вперёд перед собой настолько, насколько удобно и не больно. Задержите на 3 секунды.",
+    calibrateMax: "Поднимите руку вперёд перед собой настолько, насколько удобно и не больно.",
     minCalibrationRange: 0.35, // ширины плеч
     maxJump: 0.8,
   },
@@ -76,7 +76,7 @@ export const EXERCISES: ExerciseConfig[] = [
     title: "Рука ко рту",
     steps: "согнуть локоть, кисть ко рту, вниз",
     instruction: "Согните руку и поднесите кисть ко рту, как будто пьёте из чашки. Задержите и опустите",
-    calibrateMax: "Поднесите кисть ко рту так близко, как удобно и не больно. Задержите на 3 секунды.",
+    calibrateMax: "Поднесите кисть ко рту так близко, как удобно и не больно.",
     minCalibrationRange: 0.4,
     maxJump: 0.8,
   },
@@ -86,7 +86,7 @@ export const EXERCISES: ExerciseConfig[] = [
     title: "К другому плечу",
     steps: "через грудь к другому плечу, задержать, вниз",
     instruction: "Дотянитесь кистью до другого плеча через грудь, задержите и опустите",
-    calibrateMax: "Дотянитесь кистью к другому плечу настолько, насколько удобно и не больно. Задержите на 3 секунды.",
+    calibrateMax: "Дотянитесь кистью к другому плечу настолько, насколько удобно и не больно.",
     minCalibrationRange: 0.3,
     maxJump: 1.5,
     smoothing: 0.6,
@@ -132,8 +132,8 @@ export interface ActionConfig {
 
 export const ACTIONS: ActionConfig[] = [
   {
-    id: "drink", movement: "handToMouth", title: "Попейте воды", kind: "hold",
-    story: "Поднесите стакан ко рту и сделайте глоток", holdCue: "Глоток…",
+    id: "drink", movement: "handToMouth", title: "Поднесите чашку", kind: "hold",
+    story: "Поднесите пустую руку ко рту, будто держите чашку", holdCue: "Чашка у губ…",
     reward: 4, bonus: 2, holdMs: 1000, reps: 4,
   },
   {
@@ -143,7 +143,7 @@ export const ACTIONS: ActionConfig[] = [
   },
   {
     id: "apple", movement: "flexion", title: "Сорвите яблоки", kind: "zone",
-    story: "Вытяните руку вперёд до яблока на уровне плеча и задержите", holdCue: "Срываем…",
+    story: "Потянитесь вперёд к яблоку в пределах удобного движения", holdCue: "Срываем…",
     reward: 6, bonus: 2, holdMs: 800, reps: 4, atShoulder: true,
     // Кисть перед своим плечом, а не перед грудью или в стороне.
     box: { x: [-0.75, 0.75] },
@@ -155,8 +155,9 @@ export const ACTIONS: ActionConfig[] = [
     reward: 4, bonus: 2, holdMs: 100, box: { y: [-0.5, 1.15] },
   },
   {
-    id: "belt", movement: "crossReach", title: "Пристегните ремень", kind: "hold",
-    story: "Протяните ремень через грудь к пряжке и держите, пока не щёлкнет", holdCue: "Щёлк…",
+    id: "belt", movement: "crossReach", title: "Поправьте лямку", kind: "hold",
+    story: "Подведите руку к лямке рюкзака у другого плеча. Задержите, пока удобно", holdCue: "Лямка на месте…",
+    box: { y: [-0.5, 1.15] },
     reward: 4, bonus: 2, holdMs: 1000, reps: 3,
   },
 ];
@@ -180,9 +181,9 @@ export interface ScenarioConfig {
 }
 
 export const SCENARIOS: ScenarioConfig[] = [
-  { id: "morning", title: "Утро в саду", story: "Полная разминка: попить воды, полить грядку, собрать яблоки, смахнуть листья", steps: ["drink", "water", "apple", "leaf"] },
-  { id: "trip", title: "Едем на дачу", story: "Пристегнуться в машине, попить в дороге, а на месте — сорвать яблоки", steps: ["belt", "drink", "apple"] },
-  { id: "short", title: "Короткая разминка", story: "Когда мало сил: попить воды и полить грядку", steps: ["drink", "water"] },
+  { id: "morning", title: "Утро в саду", story: "Четыре дела с утра", steps: ["drink", "water", "apple", "leaf"] },
+  { id: "trip", title: "Едем на дачу", story: "Три дела по пути в сад", steps: ["belt", "drink", "apple"] },
+  { id: "short", title: "Короткая разминка", story: "Два дела, если хочется покороче", steps: ["drink", "water"] },
 ];
 
 /** Шаги сценария, которые разрешены программой (включённые движения). */

@@ -39,10 +39,11 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
-/public/mediapipe
 
 # generated / local tooling
 /public/mediapipe
 /.impeccable/
 /.taste-skill/
-*.tsbuildinfo
+
+/.bloom-cache/
+__pycache__/

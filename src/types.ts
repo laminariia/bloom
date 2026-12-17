@@ -1,3 +1,5 @@
+import type { FarmState } from "./services/farm";
+
 export type Arm = "left" | "right";
 
 /** Бытовые действия, которыми показаны движения. */
@@ -54,6 +56,7 @@ export interface SessionRecord {
 
 export interface GardenState {
   version: 1;
+  farm: FarmState;
   arm: Arm | null;
   /** Личная калибровка для каждого движения. */
   calibrations: Partial<Record<MovementId, Calibration>>;

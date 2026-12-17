@@ -37,13 +37,11 @@ export function ProgressDashboard({ garden }: { garden: GardenState }) {
   const stats = [
     { label: "Занятий", value: real.length },
     { label: "Выполнено заданий", value: garden.tasksCompleted },
-    { label: "Выращено вами", value: garden.plantsGrown },
-    { label: "Собрано яблок", value: garden.fruitsHarvested },
   ];
 
   return (
     <div className="grid gap-6">
-      <dl className="linen grid grid-cols-2 gap-x-6 gap-y-5 p-6 sm:grid-cols-4 sm:p-8">
+      <dl className="linen grid grid-cols-2 gap-x-6 gap-y-5 p-6 sm:p-8">
         {stats.map((s) => (
           <div key={s.label} className="flex flex-col-reverse justify-end">
             <dt className="mt-1 text-lg leading-snug text-ink-soft">{s.label}</dt>
@@ -192,7 +190,7 @@ function ActivityChart({ garden }: { garden: GardenState }) {
 function ResetButton() {
   return (
     <button
-      className="justify-self-start text-base font-semibold text-ink-soft underline underline-offset-4"
+      data-manual-only="" className="min-h-14 justify-self-start text-lg font-semibold text-ink-soft underline underline-offset-4"
       onClick={() => {
         if (window.confirm("Удалить сад, капли и историю занятий на этом устройстве? Это нельзя отменить.")) resetAll();
       }}

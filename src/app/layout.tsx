@@ -1,12 +1,8 @@
 import type { Metadata, Viewport } from "next";
-import { Golos_Text } from "next/font/google";
+import "@fontsource-variable/golos-text";
 import { Providers } from "@/components/Providers";
 import "./globals.css";
 
-const golos = Golos_Text({
-  variable: "--font-golos",
-  subsets: ["latin", "cyrillic"],
-});
 
 export const metadata: Metadata = {
   title: "Bloom — мой сад",
@@ -19,7 +15,7 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="ru" className={`${golos.variable} h-full antialiased`}>
+    <html lang="ru" className="h-full antialiased">
       <body className="aida min-h-full">
         <Providers>{children}</Providers>
       </body>

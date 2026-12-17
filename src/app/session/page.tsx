@@ -24,7 +24,7 @@ import { SafetyButton } from "@/components/SafetyButton";
 import { PositionCheck } from "@/components/PositionCheck";
 import { Calibration } from "@/components/Calibration";
 import { ArmMeter, RepChecks } from "@/components/RepProgress";
-import { useHandsControl, useHandsFree } from "@/components/HandsFree";
+import { CameraTools, privacy, useHandsControl, useHandsFree } from "@/components/HandsFree";
 
 /** Камера — первой: дальше всё можно делать поднятой рукой, не подходя к экрану. */
 type Step = "camera" | "arm" | "position" | "choose" | "calibrate" | "play";
@@ -38,10 +38,7 @@ const TITLES: Record<Step, string> = {
   play: "",
 };
 
-/** Передышка между шагами разминки; потом следующий шаг начинается сам. */
-const REST_MS = 10000;
-
-const SCENES = SCENARIOS.filter((s) => scenarioSteps(s).length > 0);
+const SCENES = SCENARIOS.filter((s) => scenarioSteps(s).length > 0).sort((a,b) => a.steps.length - b.steps.length);
 const APPROVED = EXERCISES.filter((e) => e.enabled).every((e) => e.approvedBySpecialist);
 
 export default function SessionPage() {
@@ -50,6 +47,9 @@ export default function SessionPage() {
   const hands = useHandsFree();
   const cam = hands.cam;
   const [test, setTest] = useState(false);
+  const demoState = useRef(garden);
+  const ended = useRef(false);
+  const [doneSteps, setDoneSteps] = useState<ActionId[]>([]);
   const [step, setStep] = useState<Step>("camera");
   const [armPick, setArmPick] = useState<Arm | null>(null);
   const arm: Arm = armPick ?? garden.arm ?? "left";
@@ -72,20 +72,16 @@ export default function SessionPage() {
   useEffect(() => { session.current.startedAt = new Date().toISOString(); }, []);
 
   // Тестовый режим включается явно: /session?test=1 или ссылкой на шаге камеры.
-  // Если камера уже разрешена, она включается сама — не нужно подходить и нажимать.
-  const startCam = cam.start;
+  const {turnOff} = hands;
+  const enterTest = useCallback(() => {
+    turnOff();
+    setTest(true);
+    setStep("arm");
+  }, [turnOff]);
   useEffect(() => {
-    if (new URLSearchParams(window.location.search).get("test") === "1") {
-      // eslint-disable-next-line react-hooks/set-state-in-effect -- чтение URL после гидратации
-      setTest(true);
-      setStep("arm");
-      return;
-    }
-    navigator.permissions
-      ?.query({ name: "camera" as PermissionName })
-      .then((p) => { if (p.state === "granted") startCam(); })
-      .catch(() => {});
-  }, [startCam]);
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- тест задаётся в URL
+    if (new URLSearchParams(window.location.search).get("test") === "1") enterTest();
+  }, [enterTest]);
 
   // Камера включилась — выбираем руку (уже можно рукой, без касаний).
   useEffect(() => {
@@ -108,7 +104,7 @@ export default function SessionPage() {
     setQuality(measure(c.movement, f.landmarks, c.arm, f.aspect, exerciseById(c.movement).minVisibility).quality);
     consumer.current?.(f);
   }, []);
-  const poseStatus = hands.poseStatus;
+  const {poseStatus, detectionError, retry} = hands;
   const { listen, release } = hands;
   useEffect(() => { if (!test) return listen(dispatch); }, [test, listen, dispatch]);
 
@@ -125,16 +121,21 @@ export default function SessionPage() {
   const idxRef = useRef(idx);
   const stepsRef = useRef(steps);
   const beginRef = useRef<(i: number) => void>(() => {});
-  const finishStep = useCallback((a: ActionId, clean: boolean, completed: boolean) => {
+  const updateGarden = useCallback((change: (g: typeof garden) => typeof garden) => {
+    if (!test) return setState(change);
+    demoState.current = change(demoState.current);
+  }, [test]);
+  const finishStep = useCallback((a: ActionId, completed: boolean) => {
     const r = run.current;
     let ev: RewardEvent | null = null;
     if (completed) {
-      setState((s) => {
-        const t = completeTask(s, a, clean);
+      updateGarden((s) => {
+        const t = completeTask(s, a);
         ev = t.event;
         return t.state;
       });
       r.done.push(a);
+      setDoneSteps([...r.done]);
       r.drops += ev!.drops;
       session.current.tasks.push(a);
       const mv = actionById(a).movement;
@@ -142,16 +143,10 @@ export default function SessionPage() {
     }
     const last = idxRef.current >= stepsRef.current.length - 1;
     if (last && !r.done.length) return setStep("choose"); // всё пропущено — просто к выбору
-    if (last) {
-      setState((s) => {
-        const t = completeScenario(s, r.drops);
-        ev = t.event;
-        return t.state;
-      });
-    }
+    if (last) ev = completeScenario(r.drops);
     if (ev) setReward({ event: ev, last, done: [...r.done] });
     else beginRef.current(idxRef.current + 1); // пропущенный шаг без награды — сразу следующий
-  }, []);
+  }, [updateGarden]);
 
   const taskRef = useRef({ action: action.id, rule });
   useEffect(() => { taskRef.current = { action: action.id, rule }; });
@@ -160,7 +155,7 @@ export default function SessionPage() {
     const t = taskRef.current;
     if (f.reps >= t.rule.reps) {
       pause();
-      setTimeout(() => finishStep(t.action, f.clean, true), 1000); // дать доиграть анимации
+      finishStep(t.action, true);
     }
   });
 
@@ -175,9 +170,11 @@ export default function SessionPage() {
   });
 
   const finish = useCallback(() => {
-    release(); // на ноутбуке камера остаётся: в саду тоже можно управлять рукой
+    if (ended.current) return;
+    ended.current = true;
+    release();
     const s = session.current;
-    if (s.reps > 0 || s.tasks.length) {
+    if (!test && (s.reps > 0 || s.tasks.length)) {
       setState((g) => ({
         ...g,
         sessions: [
@@ -189,7 +186,7 @@ export default function SessionPage() {
         ].slice(-200),
       }));
     }
-    router.push("/");
+    router.replace("/");
   }, [release, arm, test, router, scenario.id]);
 
   const play = () => {
@@ -213,6 +210,7 @@ export default function SessionPage() {
   useEffect(() => { idxRef.current = idx; stepsRef.current = steps; beginRef.current = begin; });
 
   const startScenario = (s: ScenarioConfig) => {
+    setDoneSteps([]);
     setScenario(s);
     stepsRef.current = scenarioSteps(s);
     run.current = { done: [], drops: 0 };
@@ -228,7 +226,7 @@ export default function SessionPage() {
   const chooseArm = (a: Arm) => {
     setArmPick(a);
     setCals({});
-    setState((s) => ({ ...s, arm: a }));
+    if (!test) setState((s) => ({ ...s, arm: a }));
     setStep(test ? "choose" : "position");
   };
 
@@ -244,15 +242,24 @@ export default function SessionPage() {
   const showCamera = step === "position" || step === "calibrate" || step === "play";
   /** Управление поднятой рукой — на экранах выбора и в окнах между шагами, но не во время движения. */
   const handsFree =
-    !test && cam.status === "active" && poseStatus === "ready" &&
+    !test && cam.status === "active" &&
     (step === "arm" || step === "choose" || (step === "play" && (!!reward || ex.paused)));
   useHandsControl({
     cursor: handsFree,
     screen: `${step}-${idx}-${reward ? "reward" : ""}-${ex.paused}`,
-    mirror: !(showCamera && !test),
+    mirror: !showCamera,
   });
   const reps = ex.frame?.reps ?? 0;
+  useEffect(() => { window.scrollTo({top:0, behavior:"instant"}); }, [step, idx]);
 
+  const disconnected = !test && step !== "camera" && cam.status !== "active";
+  const {pause} = ex;
+  useEffect(() => {
+    if ((disconnected || detectionError) && step === "play" && !ex.paused) pause();
+    const hide = () => { if (document.hidden && step === "play") pause(); };
+    document.addEventListener("visibilitychange", hide);
+    return () => document.removeEventListener("visibilitychange", hide);
+  }, [disconnected, detectionError, step, pause, ex.paused]);
   const cameraBox = (
     <div className="grid gap-3">
       <CameraView
@@ -262,7 +269,8 @@ export default function SessionPage() {
         arm={arm}
         tracking={tracking}
         overlay={overlay}
-        hint={test ? null : poseStatus === "loading" ? "Загружаем распознавание…" : poseStatus === "error" ? "Не удалось загрузить распознавание. Проверьте интернет." : qualityHint(q ?? undefined, arm)}
+        error={!!detectionError}
+        hint={test || poseStatus !== "ready" ? null : qualityHint(q ?? undefined, arm)}
         className="aspect-[4/3] w-full"
       />
       {test && <TestControls amount={testAmount} onChange={setTestAmount} />}
@@ -273,21 +281,41 @@ export default function SessionPage() {
     <div className="min-h-dvh">
       {test && (
         <p className="bg-rose px-4 py-2 text-center text-base font-semibold text-white">
-          Тестовый режим: камера выключена, движение задаётся ползунком и не распознаётся
+          Тест · без камеры и записи прогресса
         </p>
       )}
-      <header className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-4 sm:flex-nowrap sm:px-6">
-        <button className="btn btn-quiet min-h-14 px-4 text-lg" onClick={finish} aria-label="Завершить занятие">
+      <header inert={!!reward} className="sticky top-0 z-30 mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2 bg-aida px-3 py-2 sm:px-6">
+        <button className="btn btn-quiet min-h-14 px-4 max-sm:[&>svg]:hidden text-lg" onClick={finish} aria-label="Завершить занятие">
           <X className="size-6" aria-hidden /> <span className="sm:hidden">Выйти</span><span className="hidden sm:inline">Завершить</span>
         </button>
-        <h1 className={`order-last basis-full text-xl font-bold sm:order-none sm:basis-auto ${step === "play" ? "" : "max-sm:sr-only"}`}>
+        <h1 className="text-xl font-bold max-sm:sr-only">
           {step === "play" || step === "calibrate" ? scenario.title : TITLES[step]}
         </h1>
-        <SafetyButton onOpen={ex.pause} onStop={finish} />
+        {step === "play" && !reward && !disconnected && <button data-first="" className="btn btn-primary min-h-14 px-2 text-lg md:hidden" onClick={ex.paused ? ex.resume : ex.pause}>
+          {ex.paused ? "Продолжить" : "Пауза"}
+        </button>}
+        <SafetyButton onOpen={() => { ex.pause(); turnOff(); }} onStop={finish} />
+        {!test && <CameraTools session mirror={!showCamera || !!reward || ex.paused}/>}
       </header>
 
-      <main className="mx-auto max-w-6xl px-4 pb-10 sm:px-6">
-        <AnimatePresence mode="wait">
+      <main inert={!!reward} className="mx-auto max-w-6xl px-4 pb-10 sm:px-6">
+        {detectionError && !disconnected && !test && (
+          <section className="linen my-4 flex flex-wrap items-center gap-3 p-4">
+            <p role="alert" className="min-w-[12rem] flex-1 text-lg font-semibold">{detectionError}</p>
+            <button className="btn btn-primary min-h-14 px-4 text-lg" onClick={retry}>Повторить распознавание</button>
+            {(step === "position" || step === "arm") &&
+              <button className="btn btn-quiet min-h-14 px-4 text-lg" onClick={enterTest}>Попробовать без камеры</button>}
+          </section>
+        )}
+        {disconnected ? (
+          <section className="linen mx-auto mt-4 max-w-xl p-6">
+            <h2 className="text-3xl font-bold">Камера выключена</h2>
+            <p className="mt-3">Подсчёт остановлен. Можно вернуться в сад или снова включить камеру.</p>
+            <CameraStatusText status={cam.status}/>
+            <button className="btn btn-primary mt-5 w-full" disabled={cam.status==="requesting"} onClick={cam.start}>Включить камеру</button>
+            <button className="btn btn-quiet mt-2 w-full" onClick={finish}>Назад в сад</button>
+          </section>
+        ) : <AnimatePresence mode="wait">
           <motion.div
             key={step === "play" ? `play-${idx}` : step}
             initial={{ opacity: 0, y: 10 }}
@@ -296,12 +324,14 @@ export default function SessionPage() {
             transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
           >
             {step === "arm" && (
+
               <section className="mx-auto grid min-h-[calc(100dvh-9rem)] max-w-3xl content-center pb-10">
                 <h2 className="text-3xl font-bold sm:text-4xl">Какой рукой будем заниматься?</h2>
                 <p className="mt-2 text-xl text-ink-soft">Выберите руку, которую тренируете.</p>
                 <div className="mt-6 grid gap-4 sm:grid-cols-2">
                   {(["left", "right"] as Arm[]).map((a) => (
                     <button
+                      data-first={a === "left" ? "" : undefined}
                       key={a}
                       onClick={() => chooseArm(a)}
                       aria-pressed={arm === a && (armPick !== null || garden.arm !== null)}
@@ -312,7 +342,8 @@ export default function SessionPage() {
                     </button>
                   ))}
                 </div>
-                <p className="mt-6 flex items-start gap-3 text-lg text-ink-soft">
+                <button className="mt-4 min-h-14 justify-self-start font-semibold text-leaf-deep underline" onClick={finish}>Назад в сад</button>
+                <p className="mt-3 flex items-start gap-3 text-lg text-ink-soft">
                   <ShieldCheck className="mt-0.5 size-6 shrink-0 text-leaf" aria-hidden />
                   Двигайтесь медленно и только без боли. Остановиться можно в любой момент.
                 </p>
@@ -322,14 +353,9 @@ export default function SessionPage() {
             {step === "camera" && (
               <section className="linen mx-auto max-w-2xl p-7 sm:p-10">
                 <Camera className="size-12 text-leaf" aria-hidden />
-                <h2 className="mt-4 text-3xl font-bold">Нужна камера</h2>
-                <p className="mt-3 text-xl leading-relaxed">
-                  По камере приложение видит, как вы двигаетесь. Видео обрабатывается только на этом
-                  устройстве, никуда не отправляется и не сохраняется.
-                </p>
-                <p className="mt-3 text-xl leading-relaxed">
-                  Включите камеру здесь, а дальше можно не подходить к экрану: кнопки нажимаются поднятой рукой.
-                </p>
+                <h2 className="mt-4 text-3xl font-bold">Камера для занятия</h2>
+                <p className="mt-3 text-xl">Камера помогает считать движения. По окончании занятия она выключится.</p>
+                <p className="mt-3 text-ink-soft">{privacy}</p>
                 <CameraStatusText status={cam.status} />
                 <button
                   className="btn btn-primary mt-7 w-full"
@@ -340,8 +366,11 @@ export default function SessionPage() {
                 >
                   {cam.status === "denied" || cam.status === "error" ? "Попробовать снова" : "Включить камеру"}
                 </button>
-                <button className="mt-5 text-base font-semibold text-ink-soft underline underline-offset-4" onClick={() => { setTest(true); setStep("arm"); }}>
-                  Нет камеры? Тестовый режим без распознавания
+                <button className="btn mt-3 w-full bg-aida" disabled={cam.status === "requesting"} onClick={hands.settings}>
+                  Настроить жесты и для сада
+                </button>
+                <button className="mt-4 min-h-14 text-lg font-semibold text-leaf-deep underline underline-offset-4" onClick={enterTest}>
+                  Попробовать без камеры
                 </button>
               </section>
             )}
@@ -349,12 +378,12 @@ export default function SessionPage() {
             {showCamera && (
               <div className={`grid gap-5 ${step === "play" ? "md:grid-cols-[1.3fr_1fr]" : "md:grid-cols-[1.2fr_1fr]"}`}>
                 {step === "play" ? (
-                  <section className="linen order-2 p-5 sm:p-7">
-                    <StepTrail steps={steps} idx={idx} />
-                    <div className="mt-5 flex items-center gap-4">
-                      <ExerciseDemo movement={movement} arm={arm} className="h-28 w-auto shrink-0" />
+                  <section className="linen order-2 p-5 sm:p-7 max-md:[&>div]:mt-3">
+                    <StepTrail steps={steps} idx={idx} done={doneSteps} />
+                    <div className="mt-5 flex items-center gap-4 max-md:gap-2">
+                      <ExerciseDemo movement={movement} arm={arm} className="h-20 w-auto shrink-0 lg:h-28" />
                       <div>
-                        <h2 className="text-3xl font-bold">{action.title}</h2>
+                        <h2 className="text-2xl font-bold lg:text-3xl">{action.title}</h2>
                         <p className="mt-1 text-xl leading-snug">{action.story}</p>
                       </div>
                     </div>
@@ -374,16 +403,17 @@ export default function SessionPage() {
                         Сейчас считается только {armName(arm)} рука
                       </p>
                     )}
-                    <div className="mt-6 grid grid-cols-2 gap-3">
-                      <button className="btn btn-quiet" onClick={ex.paused ? ex.resume : ex.pause}>
+                    <div className="mt-6 grid gap-3 [&_.btn]:px-2 max-md:rounded-2xl max-md:bg-linen max-md:py-1 md:grid-cols-2 max-md:[&_.btn]:text-lg max-lg:[&_.btn>svg]:hidden">
+                      <button data-first="" className="btn btn-primary max-md:hidden" onClick={ex.paused ? ex.resume : ex.pause}>
                         {ex.paused ? <Play className="size-6" aria-hidden /> : <Pause className="size-6" aria-hidden />}
                         {ex.paused ? "Продолжить" : "Пауза"}
                       </button>
-                      <button className="btn btn-quiet" onClick={() => { ex.pause(); finishStep(action.id, false, false); }}>
+                      <button className="btn btn-quiet" onClick={() => { ex.pause(); finishStep(action.id, false); }}>
                         <SkipForward className="size-6" aria-hidden />
                         Пропустить
                       </button>
                     </div>
+                    {ex.paused && !reward && <p role="status" className="mt-4">Отдыхайте сколько нужно. Сделанные повторы сохранятся.</p>}
                   </section>
                 ) : (
                   <section className="linen order-2 p-6 sm:p-8 md:order-1">
@@ -405,6 +435,8 @@ export default function SessionPage() {
                         onDone={onCalibrated}
                       />
                     )}
+                    {step === "calibrate" && <button className="btn btn-quiet mt-4 w-full" onClick={() => finishStep(action.id, false)}>Пропустить задание</button>}
+                    {step === "position" && <button className="btn btn-quiet mt-4 w-full" onClick={() => setStep("arm")}>Назад к выбору руки</button>}
                   </section>
                 )}
                 <div className={`grid content-start gap-4 ${step === "play" ? "order-1" : "order-1 md:order-2"}`}>
@@ -420,13 +452,16 @@ export default function SessionPage() {
 
             {step === "choose" && (
               <section>
+                {!doneSteps.length && <button className="min-h-14 font-semibold text-leaf-deep underline" onClick={() => setStep("arm")}>Назад к выбору руки</button>}
                 <h2 className="text-3xl font-bold sm:text-4xl">Какую разминку сделаем?</h2>
                 <p className="mt-2 text-xl text-ink-soft">
-                  Каждая разминка — несколько разных движений подряд, как обычные дела: попить воды, полить грядку, сорвать яблоко.
+                  Работает {armName(arm)} рука. Представьте предметы, держите руку пустой. Любое задание можно пропустить.
                 </p>
+                {!APPROVED && <p className="mt-4 rounded-2xl bg-sun-soft px-5 py-3">Это прототип. Движения, повторы и время удержания нужно согласовать с вашим специалистом.</p>}
                 <div className="mt-6 grid gap-4 lg:grid-cols-3">
                   {SCENES.map((s) => (
                     <button
+                      data-first={s.id === "short" ? "" : undefined}
                       key={s.id}
                       onClick={() => startScenario(s)}
                       className="linen flex flex-col gap-4 p-6 text-left transition-transform active:scale-[0.98]"
@@ -449,25 +484,19 @@ export default function SessionPage() {
                     </button>
                   ))}
                 </div>
-                {!APPROVED && (
-                  <p className="mt-6 text-base text-ink-soft">
-                    Параметры стандартные. Какие движения делать, сколько повторов и как долго держать, должен подобрать ваш реабилитолог.
-                  </p>
-                )}
+
               </section>
             )}
           </motion.div>
-        </AnimatePresence>
+        </AnimatePresence>}
       </main>
 
       {reward && (
         <RewardModal
           event={reward.event}
-          garden={garden}
-          title={reward.last ? "Разминка пройдена" : `Готово: ${action.title.toLowerCase()}`}
+          title={reward.last ? "Итоги разминки" : "Задание выполнено"}
           done={reward.last ? reward.done.map((a) => actionById(a).title) : undefined}
           more={reward.last ? "Ещё разминка" : `Дальше: ${actionById(steps[idx + 1]).title.toLowerCase()}`}
-          autoMs={reward.last ? undefined : REST_MS}
           onMore={() => {
             setReward(null);
             if (reward.last) setStep("choose");
@@ -496,7 +525,7 @@ function ActionIcon({ action, className = "" }: { action: ActionId; className?: 
 }
 
 /** Шаги разминки: сделанные — с галочкой, текущий выделен. */
-function StepTrail({ steps, idx }: { steps: ActionId[]; idx: number }) {
+function StepTrail({ steps, idx, done }: { steps: ActionId[]; idx: number; done: ActionId[] }) {
   return (
     <ol className="flex flex-wrap gap-2" aria-label={`Шаг ${idx + 1} из ${steps.length}`}>
       {steps.map((a, i) => (
@@ -504,10 +533,11 @@ function StepTrail({ steps, idx }: { steps: ActionId[]; idx: number }) {
           key={a}
           aria-current={i === idx ? "step" : undefined}
           className={`flex items-center gap-2 rounded-full px-3 py-1.5 text-base font-semibold ${
-            i < idx ? "bg-leaf-soft text-leaf-deep" : i === idx ? "bg-ink text-white" : "bg-aida text-ink-soft"
+            done.includes(a) ? "bg-leaf-soft text-leaf-deep" : i === idx ? "bg-ink text-white" : "bg-aida text-ink-soft"
           }`}
         >
-          {i < idx ? <Check className="size-5" strokeWidth={3} aria-hidden /> : <span className="tabular">{i + 1}</span>}
+          {done.includes(a) ? <Check className="size-5" strokeWidth={3} aria-hidden /> : <span className="tabular">{i + 1}</span>}
+          {i < idx && !done.includes(a) && <span className="sr-only">Пропущено</span>}
           <span className={i === idx ? "" : "max-sm:sr-only"}>{actionById(a).title}</span>
         </li>
       ))}
@@ -561,7 +591,7 @@ function TestControls({ amount, onChange }: { amount: number; onChange: (n: numb
         onChange={(e) => onChange(Number(e.target.value) / 100)}
         className="mt-3 h-10 w-full accent-[var(--color-leaf)]"
       />
-      <p className="mt-1 text-base text-ink-soft">0% — рука в покое, 100% — личный максимум из калибровки.</p>
+      <p className="mt-1 text-base text-ink-soft">0% — рука в покое, 100% — условный максимум для пробы.</p>
     </div>
   );
 }

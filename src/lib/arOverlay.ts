@@ -270,32 +270,26 @@ export function drawOverlay(
     return;
   }
 
-  // belt: ремень идёт от стойки над плечом к кисти; у другого бедра — пряжка.
-  const t = target(1.2);
+  // belt: пряжка лямки у другого плеча, как при настройке crossReach.
+  const t = target(0.35);
   if (!t) return;
   const buckle = { x: t.x, y: Math.min(t.y, size.h - W * 0.2) };
-  const A = { x: S.x - down.x * W * 0.75 + out.x * W * 0.3, y: S.y - down.y * W * 0.75 + out.y * W * 0.3 };
-  const E = done ? buckle : hand;
-  ring(ctx, buckle, W * 0.32, holding, hold, done && since < 900);
+  const A = { x: buckle.x - down.x * W * .65, y: buckle.y - down.y * W * .65 };
+  const E = { x: buckle.x + down.x * W * .62, y: buckle.y + down.y * W * .62 };
   ctx.save();
+  ctx.lineCap = "round";
+  ctx.strokeStyle = "#3b4552";
+  ctx.lineWidth = W * 0.15;
+  ctx.beginPath(); ctx.moveTo(A.x, A.y); ctx.lineTo(E.x, E.y); ctx.stroke();
+  ctx.strokeStyle = "#9aa7b5";
+  ctx.lineWidth = 2;
+  ctx.setLineDash([7, 6]); ctx.stroke(); ctx.setLineDash([]);
   ctx.fillStyle = "#c9d2da";
   ctx.strokeStyle = "rgba(29,58,42,0.6)";
   ctx.lineWidth = 3;
   ctx.beginPath(); ctx.roundRect(buckle.x - W * 0.15, buckle.y - W * 0.09, W * 0.3, W * 0.18, 6); ctx.fill(); ctx.stroke();
   ctx.fillStyle = done ? "#6FA84E" : FLOSS.A;
   ctx.beginPath(); ctx.roundRect(buckle.x - W * 0.07, buckle.y - W * 0.05, W * 0.14, W * 0.1, 4); ctx.fill();
-  if (E) {
-    ctx.lineCap = "round";
-    ctx.strokeStyle = "#3b4552";
-    ctx.lineWidth = W * 0.15;
-    ctx.beginPath(); ctx.moveTo(A.x, A.y); ctx.lineTo(E.x, E.y); ctx.stroke();
-    ctx.strokeStyle = "#9aa7b5";
-    ctx.lineWidth = 2;
-    ctx.setLineDash([7, 6]);
-    ctx.beginPath(); ctx.moveTo(A.x, A.y); ctx.lineTo(E.x, E.y); ctx.stroke();
-    ctx.setLineDash([]);
-    ctx.fillStyle = "#c9d2da";
-    ctx.beginPath(); ctx.arc(E.x, E.y, W * 0.09, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-  }
   ctx.restore();
+  ring(ctx, buckle, W * 0.32, holding, hold, done && since < 900);
 }

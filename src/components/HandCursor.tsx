@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { Hand } from "lucide-react";
 import type { Landmark } from "@/services/movementAnalyzer";
+import { activate, controls } from "@/lib/focus";
 import { pointer } from "@/lib/handPointer";
 
 /** Сколько держать кружок на кнопке, чтобы она нажалась. */
@@ -19,11 +20,10 @@ const TEXT: Record<Exclude<Status, "off">, string> = {
 };
 
 /** Кнопка под кружком (с запасом по краям). В открытом окне — только кнопки окна. */
-function hit(x: number, y: number): HTMLElement | null {
-  const dialogs = document.querySelectorAll<HTMLElement>('[aria-modal="true"]');
-  const scope: ParentNode = dialogs.length ? dialogs[dialogs.length - 1] : document;
-  let best: HTMLElement | null = null, bestD = 28, bestArea = Infinity;
-  for (const el of scope.querySelectorAll<HTMLElement>("button:not(:disabled), a[href]")) {
+type Target = HTMLElement | SVGElement;
+function hit(x: number, y: number): Target | null {
+  let best: Target | null = null, bestD = 28, bestArea = Infinity;
+  for (const el of controls()) {
     const r = el.getBoundingClientRect();
     if (!r.width || !r.height) continue;
     const d = Math.hypot(Math.max(r.left - x, 0, x - r.right), Math.max(r.top - y, 0, y - r.bottom));
@@ -59,10 +59,10 @@ export function HandCursor({ enabled, screen, landmarksRef, aspectRef, quiet }: 
     const st = {
       armed: false, downSince: 0, hand: -1,
       pos: null as { x: number; y: number } | null,
-      target: null as HTMLElement | null, since: 0,
+      target: null as Target | null, since: 0,
     };
     const show = (s: Status) => { if (s !== shown) { shown = s; setStatus(s); } };
-    const aim = (el: HTMLElement | null, now: number) => {
+    const aim = (el: Target | null, now: number) => {
       if (st.target === el) return;
       st.target?.removeAttribute("data-air-hover");
       el?.setAttribute("data-air-hover", "");
@@ -75,8 +75,11 @@ export function HandCursor({ enabled, screen, landmarksRef, aspectRef, quiet }: 
       if (dot.current) dot.current.style.opacity = "0";
     };
 
+    let lastTick = 0;
     const tick = (now: number) => {
       raf = requestAnimationFrame(tick);
+      if (now - lastTick > 300) { hide(now); st.armed = false; st.downSince = 0; }
+      lastTick = now;
       const lms = landmarksRef.current;
       const p = lms ? pointer(lms, aspectRef.current || 4 / 3, st.hand) : "away";
       if (p === "away" || p === null) {
@@ -85,7 +88,7 @@ export function HandCursor({ enabled, screen, landmarksRef, aspectRef, quiet }: 
         if (p === null) {
           st.downSince ||= now;
           if (now - st.downSince > DOWN_MS) st.armed = true;
-        } else st.downSince = 0;
+        } else { st.downSince = 0; st.armed = false; }
         show(p === "away" ? "away" : st.armed ? "ready" : "lower");
         return;
       }
@@ -107,7 +110,7 @@ export function HandCursor({ enabled, screen, landmarksRef, aspectRef, quiet }: 
       if (el && k >= 1) {
         aim(null, now);
         st.armed = false; // следующее нажатие — только после того, как рука опустится
-        el.click();
+        activate(el);
       }
     };
     raf = requestAnimationFrame(tick);
@@ -134,7 +137,7 @@ export function HandCursor({ enabled, screen, landmarksRef, aspectRef, quiet }: 
         </svg>
         <Hand className="absolute left-1/2 top-1/2 size-8 -translate-x-1/2 -translate-y-1/2 text-leaf-deep" strokeWidth={2.4} />
       </div>
-      {status !== "off" && (!quiet || status === "lower" || status === "pointing") && (
+      {screen !== "settings" && status !== "off" && (!quiet || status === "lower" || status === "pointing") && (
         <p className="absolute bottom-4 left-1/2 flex w-max max-w-[calc(100vw-2rem)] -translate-x-1/2 items-center gap-3 rounded-full bg-ink px-5 py-3 text-lg font-semibold text-white shadow-lg">
           <Hand className="size-6 shrink-0" aria-hidden />
           {TEXT[status]}

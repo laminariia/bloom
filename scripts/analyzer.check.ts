@@ -1,8 +1,9 @@
 // Самопроверка movementAnalyzer: node scripts/analyzer.check.ts
 import assert from "node:assert/strict";
 import {
-  MovementAnalyzer, abductionAngle, calibrationFromSamples, calibrationOk, measure, syntheticPose, targetPoint, testCalibration, type Landmark,
+  MovementAnalyzer, abductionAngle, calibrationFromSamples, calibrationOk, createCalibration, measure, syntheticPose, targetPoint, testCalibration, type Landmark,
 } from "../src/services/movementAnalyzer.ts";
+import { runs, simulate } from "./analyzer.scenarios.ts";
 import { pointer } from "../src/lib/handPointer.ts";
 import { ACTIONS, EXERCISES, taskRule, type ExerciseConfig, type TaskRule } from "../src/config/exercises.ts";
 
@@ -88,17 +89,45 @@ a = new MovementAnalyzer(cfg, zone, cal); // диапазон 10..70: окошк
 f = run(a, [pose(10), ...Array(10).fill(pose(68))]);
 assert.equal(a.reps, 0);
 assert.equal(f.at(-1)!.phase, "over");
-run(a, [pose(50), pose(50), ...Array(4).fill(pose(68)), ...Array(8).fill(pose(50)), pose(10)], 3000); // дольше 300 мс выше окошка
+run(a, [pose(10), pose(30), pose(50), pose(50), ...Array(4).fill(pose(68)), ...Array(8).fill(pose(50)), pose(10)], 1200); // дольше 300 мс выше окошка
 assert.equal(a.reps, 1);
 assert.equal(a.streak, 0);
 assert.equal(a.clean, false);
-run(a, [pose(10), ...Array(9).fill(pose(50)), pose(10)], 6000);
+run(a, [pose(10), ...Array(9).fill(pose(50)), pose(10)], 2900);
 assert.equal(a.reps, 2);
 assert.equal(a.streak, 1);
 
 // 7. Калибровка: слишком маленький диапазон отклоняется.
 assert.equal(calibrationFromSamples("left", Array(20).fill(10), Array(20).fill(15), cfg), null);
 assert.ok(calibrationFromSamples("left", Array(20).fill(10), Array(20).fill(50), cfg));
+
+for (const ex of EXERCISES) for (const arm of ["left", "right"] as const) {
+  const update = createCalibration(arm, ex);
+  let t = 0;
+  function feed(amount: number | null, count: number) {
+    const pose = amount === null ? null : syntheticPose(ex.id, arm, amount);
+    let state = update(pose, 1, t += 80);
+    for (let i = 1; i < count; i++) state = update(pose, 1, t += 80);
+    return state;
+  }
+  assert.equal(feed(1, 100).hold, 0, "поднятая для выбора рука");
+  const otherRaised = syntheticPose("handToMouth", arm === "left" ? "right" : "left", 1);
+  for (let i = 0; i < 30; i++) assert.equal(update(otherRaised, 1, t += 80).hold, 0);
+  assert.equal(feed(0, 30).step, "max");
+  assert.equal(feed(0, 120).hold, 0, "можно не спешить");
+  feed(0.5, 9);
+  assert.equal(feed(null, 3).hold, 0);
+  feed(0.5, 9);
+  t += 1000;
+  assert.equal(feed(0.5, 1).hold, 0);
+  assert.equal(feed(0, 15).step, "max", "короткий взмах не считается");
+  for (let i = 1; i <= 60; i++) assert.equal(feed(i / 100, 1).result, null);
+  assert.equal(feed(0.65, 25).step, "return");
+  feed(1, 1);
+  const result = feed(0, 12).result;
+  assert.ok(result);
+  assert.equal(result.max, measure(ex.id, syntheticPose(ex.id, arm, 0.65), arm, 1, ex.minVisibility).value);
+}
 
 // 8. Тестовая калибровка даёт рабочий диапазон для каждого движения.
 for (const mv of ["abduction", "flexion", "handToMouth", "crossReach"] as const) {
@@ -132,9 +161,11 @@ for (const aspect of [1, 4 / 3]) {
     a.update(pose(45), 50, 1); // без скачка больше maxJump
     a.update(pose(80), 100, 1);
     a.update(pose(50), 200, 1);
-    a.update(pose(50), 100 + outMs, 1);
-    a.update(pose(80), 150 + outMs, 1);
-    return a.update(pose(80), 700, 1).counted;
+    for (let t = 250; t <= 100 + outMs; t += 50) a.update(pose(50), t, 1);
+    for (let t = 150 + outMs; t <= 700; t += 50) a.update(pose(80), t, 1);
+    assert.equal(a.reps, 0, "время вне цели не идёт в зачёт");
+    a.update(pose(80), 800, 1);
+    return a.update(pose(80), 900, 1).counted;
   };
   assert.equal(run(150), true, "дрожание прощается");
   assert.equal(run(450), false, "долгий выход обрывает удержание");
@@ -219,6 +250,71 @@ for (const aspect of [1, 4 / 3]) {
   const away = body({ x: 0.4, y: 0.3 });
   away[11] = { ...away[11], visibility: 0.1 };
   assert.equal(pointer(away, 1, -1), "away");
+}
+
+// 16. Фоновые вкладки, пропуски и немонотонные метки не продлевают удержание.
+// После паузы или потери кадра ждём новый покой, ранее набранные повторы остаются.
+for (const t of [300, 200, 1500, NaN]) {
+  const a = new MovementAnalyzer(cfg, rule, cal);
+  run(a, [pose(10), pose(30), pose(60), pose(60)]);
+  assert.equal(a.update(pose(60), t, 1).quality, "interrupted");
+  run(a, Array(10).fill(pose(60)), 2000);
+  assert.equal(a.reps, 0);
+  run(a, [pose(35), pose(10), pose(35), ...Array(8).fill(pose(60))], 3000);
+  assert.equal(a.reps, 1);
+  a.pause();
+  a.resume();
+  run(a, Array(10).fill(pose(60)), 5000);
+  assert.equal(a.reps, 1);
+  assert.equal(a.streak, 1);
+  assert.equal(a.clean, true);
+}
+
+// 17. Поза покоя уменьшает шум, но не подменяет текущую проверку видимости и сторон.
+for (const arm of ["left", "right"] as const) {
+  const ref = syntheticPose("flexion", arm, 0);
+  const check = (l: Landmark[]) => measure("flexion", l, arm, 1, 0.6, ref);
+  for (const index of [11, 12, arm === "left" ? 13 : 14, arm === "left" ? 15 : 16]) {
+    for (const visibility of [0.2, undefined, NaN]) {
+      const up = syntheticPose("flexion", arm, 1);
+      up[index].visibility = visibility;
+      assert.equal(check(up).value, null);
+    }
+  }
+  const up = syntheticPose("flexion", arm, 1);
+  [up[11], up[12]] = [up[12], up[11]];
+  assert.equal(check(up).quality, "swapped");
+  up[11].x = 0.55; up[12].x = 0.45;
+  assert.equal(check(up).quality, "position-changed");
+  assert.equal(measure("flexion", null, arm, 1, 0.6, ref).quality, "no-person");
+  assert.equal(measure("flexion", ref, arm, NaN, 0.6).value, null);
+}
+
+// 18. Небольшой сдвиг всего корпуса с неподвижной рукой не имитирует личную цель.
+{
+  const a = new MovementAnalyzer(cfg, rule, { ...cal, max: 22 });
+  const shift = pose(10).map((p) => ({ ...p, x: p.x + 0.03 }));
+  const result = run(a, [pose(10), ...Array(16).fill(shift)]);
+  assert.ok(result.some((f) => f.quality === "position-changed"));
+  assert.equal(a.reps, 0);
+}
+
+// 19. Калибровка отбрасывает неустойчивую серию и не поднимает цель из-за пиков.
+{
+  const rest = Array(20).fill(10);
+  const peaks = [...Array(18).fill(40), 100, 95];
+  assert.equal(calibrationFromSamples("left", rest, peaks, cfg)?.max, 40);
+  assert.equal(calibrationFromSamples("left", rest, peaks.map((v, i) => i % 2 ? v : 10), cfg), null);
+  assert.equal(calibrationFromSamples("left", rest, [...peaks, NaN], cfg), null);
+  assert.equal(calibrationOk({ ...cal, max: Infinity }, cfg), false);
+  assert.equal(calibrationOk({ ...cal, movement: "crossReach" }, cfg), false);
+}
+
+// 20. Каждое действие, обе руки. Независимо от частоты входа долгое удержание даёт один повтор.
+// Подмена плеч, потеря уверенности или секундный перерыв до цели требуют нового покоя.
+for (const kind of runs) {
+  const expected = ["clean", "jitter", "scale", "slow"].includes(kind) ? 1 : 0;
+  for (const [label, reps] of simulate(kind).trials) assert.equal(reps, expected, `${label} ${kind}`);
 }
 
 console.log("movementAnalyzer: all checks passed");

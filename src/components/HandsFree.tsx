@@ -1,54 +1,54 @@
 "use client";
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { usePathname } from "next/navigation";
-import { CameraOff, Hand } from "lucide-react";
-import { useCamera, type CameraStatus } from "@/hooks/useCamera";
+import { CameraOff, Hand, MousePointer2, Pointer, HandGrab, ArrowLeft } from "lucide-react";
+import { useCamera } from "@/hooks/useCamera";
 import { usePoseDetection, type PoseFrame, type PoseStatus } from "@/hooks/usePoseDetection";
+import { useGestureInput } from "@/hooks/useGestureInput";
+import type { GestureMode } from "@/lib/gestures";
 import type { Landmark } from "@/services/movementAnalyzer";
-import { CameraView } from "./CameraView";
 import { HandCursor } from "./HandCursor";
 
-/** Что разрешает экран. Без настройки (сад, прогресс) кружок и зеркало включены. */
-export interface HandsControl {
-  cursor: boolean;
-  /** Смена экрана: руки надо опустить, прежде чем нажимать снова. */
-  screen: string;
-  /** Маленькое зеркало не нужно, когда на экране большое окно камеры. */
-  mirror: boolean;
-}
-
+export interface HandsControl { cursor: boolean; screen: string; mirror: boolean }
+type Mode = GestureMode | "dwell";
 interface Ctx {
+  setCursorHost: (host: HTMLElement | null) => void;
   cam: ReturnType<typeof useCamera>;
   poseStatus: PoseStatus;
-  /** Кадры позы для страницы (получатель один). Возвращает отписку. */
+  detectionError?: string;
+  retry: () => void;
   listen: (fn: (f: PoseFrame) => void) => () => void;
   setControl: (c: HandsControl | null) => void;
-  /** Конец занятия: камера остаётся для управления рукой, если оно нужно. */
   release: () => void;
+  turnOff: () => void;
+  settings: () => void;
+  mode: Mode | null;
+  hint: string;
 }
-
 const HandsFreeContext = createContext<Ctx | null>(null);
+const options = [
+  {id:"pinch", label:"Щипок", icon:Pointer, text:"Соедините большой и указательный пальцы, затем разведите."},
+  {id:"palm", label:"Ладонь", icon:HandGrab, text:"Мягко согните пальцы к ладони и раскройте её. Сила сжатия не важна."},
+  {id:"dwell", label:"Курсор", icon:MousePointer2, text:"Опустите руки. Поднимите одну и наведите кружок на кнопку на 1,6 секунды. Чтобы нажать снова, опустите руку."},
+] as const;
+export const privacy = "Видео остаётся на устройстве и не записывается. MediaPipe может отправлять Google технические метрики.";
 
-/** "off" — человек сам выключил управление рукой. */
-const OFF_KEY = "bloom.handsFree";
-
-/** Управление рукой в меню — на ноутбуке и планшете; телефон и так в руке. */
-function wanted() {
-  try {
-    return matchMedia("(min-width: 640px)").matches && localStorage.getItem(OFF_KEY) !== "off";
-  } catch {
-    return false;
-  }
-}
-
-/**
- * Камера, поза и кружок управления — одни на всё приложение: в саду, в прогрессе и в занятии.
- * Камера не гаснет при переходе между экранами, поэтому от меню до конца занятия можно ни разу
- * не подойти к ноутбуку. Пока она включена, в углу всегда видно маленькое зеркало.
- */
 export function HandsFreeProvider({ children }: { children: React.ReactNode }) {
   const cam = useCamera();
-  const path = usePathname();
+  const {stop, setVideo} = cam;
+  const path = usePathname().replace(/\/$/, "") || "/";
+  const [control, setControl] = useState<HandsControl | null>(null);
+  const [mode, setMode] = useState<Mode | null>(null);
+  const [choice, setChoice] = useState<Mode>("pinch");
+  const [open, setOpen] = useState(false);
+  const [cursorHost, setCursorHost] = useState<HTMLElement | null>(null);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const active = cam.status === "active";
+  const menu = open || !control || control.cursor;
+  const screen = open ? "settings" : control?.screen ?? path;
+  const gesture = active && menu && mode !== "dwell" ? mode : null;
+  const {read, hint, trial, preview} = useGestureInput(gesture, screen, open);
   const landmarksRef = useRef<Landmark[] | null>(null);
   const aspectRef = useRef(4 / 3);
   const page = useRef<((f: PoseFrame) => void) | null>(null);
@@ -57,83 +57,88 @@ export function HandsFreeProvider({ children }: { children: React.ReactNode }) {
     aspectRef.current = f.aspect;
     page.current?.(f);
   }, []);
-  const poseStatus = usePoseDetection(cam.video, cam.status === "active", onFrame);
-  const [control, setControl] = useState<HandsControl | null>(null);
-
-  // Камера уже разрешена и управление не выключали — включаем сами, подходить не нужно.
-  const { start, stop } = cam;
-  useEffect(() => {
-    if (!wanted()) return;
-    navigator.permissions
-      ?.query({ name: "camera" as PermissionName })
-      .then((p) => { if (p.state === "granted") start(); })
-      .catch(() => {});
-  }, [start]);
-
+  const {status: poseStatus, error: detectionError, retry} = usePoseDetection(cam.video, !active ? "off" : gesture ? "hand" : "pose", gesture ? read : onFrame);
   const listen = useCallback((fn: (f: PoseFrame) => void) => {
     page.current = fn;
     return () => { if (page.current === fn) page.current = null; };
   }, []);
-  const release = useCallback(() => { if (!wanted()) stop(); }, [stop]);
-
-  const turnOn = () => {
-    try { localStorage.removeItem(OFF_KEY); } catch {}
-    start();
-  };
-  const turnOff = () => {
-    try { localStorage.setItem(OFF_KEY, "off"); } catch {}
+  const turnOff = useCallback(() => {
+    setMode(null);
     stop();
-  };
-
-  const active = cam.status === "active";
+  }, [stop]);
+  const release = useCallback(() => {
+    if (!mode || !active) turnOff();
+  }, [mode, active, turnOff]);
+  // Возврат браузером, включая уход во время запроса камеры.
+  useEffect(() => {
+    if (path !== "/session" && !mode && (active || cam.status === "requesting")) stop();
+    if (!["/", "/session", "/progress"].includes(path)) stop();
+  }, [path, active, mode, cam.status, stop]);
+  useEffect(() => {
+    if (open) dialog.current?.showModal();
+    else dialog.current?.close();
+  }, [open]);
+  const settings = () => { if (mode) setChoice(mode); setOpen(true); };
+  const cancel = () => { turnOff(); setOpen(false); };
+  const status = detectionError ?? (
+    poseStatus === "loading" ? "Загружаем распознавание…" :
+    cam.status === "denied" ? "Браузер запретил доступ. Разрешите камеру в настройках сайта или используйте кнопки." :
+    cam.status === "unavailable" || cam.status === "error" ? "Камера недоступна. Проверьте подключение или используйте кнопки." :
+    cam.status === "requesting" ? "Ждём разрешения камеры…" : "");
+  const cursor = <HandCursor enabled={active && poseStatus === "ready" && menu && mode === "dwell"}
+    screen={screen} quiet={!control} landmarksRef={landmarksRef} aspectRef={aspectRef}/>;
   return (
-    <HandsFreeContext.Provider value={{ cam, poseStatus, listen, setControl, release }}>
+    <HandsFreeContext.Provider value={{cam,poseStatus,detectionError,retry,listen,setControl,release,turnOff,settings,mode,setCursorHost,hint: status || (gesture ? hint : "")}}>
       {children}
-      {active && (control?.mirror ?? true) && (
-        <div className="fixed z-40 flex flex-col items-center gap-2 max-sm:left-1/2 max-sm:top-2 max-sm:-translate-x-1/2 sm:bottom-5 sm:left-5">
-          <CameraView
-            setVideo={cam.setVideo}
-            landmarksRef={landmarksRef}
-            arm="left"
-            tracking="ok"
-            plain
-            className="size-14 rounded-full! border-4 border-leaf sm:size-28"
-          />
-          {!control && (
-            <button className="btn btn-quiet min-h-12 gap-2 px-4 text-base max-sm:hidden" onClick={turnOff}>
-              <CameraOff className="size-5" aria-hidden /> Выключить
-            </button>
-          )}
-        </div>
-      )}
-      {!active && !control && (
-        <button
-          className="btn btn-quiet fixed bottom-5 left-5 z-40 min-h-14 px-5 text-lg max-sm:hidden"
-          disabled={cam.status === "requesting"}
-          onClick={turnOn}
-        >
-          <Hand className="size-6" aria-hidden /> {TURN_ON[cam.status]}
-        </button>
-      )}
-      <HandCursor
-        enabled={active && poseStatus === "ready" && (control?.cursor ?? true)}
-        screen={control?.screen ?? path}
-        quiet={!control}
-        landmarksRef={landmarksRef}
-        aspectRef={aspectRef}
-      />
+      <dialog ref={dialog} aria-modal={open || undefined} aria-labelledby="hands-title" onCancel={e => {e.preventDefault(); cancel();}}
+        className="linen m-auto max-h-[92dvh] w-[min(94vw,40rem)] overflow-y-auto p-5 text-ink backdrop:bg-ink/50 sm:p-8">
+        {open && <>
+          <div className="sticky top-0 z-10 flex items-center bg-linen justify-between gap-2">
+            <h2 id="hands-title" className="text-2xl font-bold sm:text-3xl">Управление рукой</h2>
+            <button className="grid size-14 shrink-0 place-items-center rounded-2xl bg-aida" aria-label="Закрыть и выключить камеру" onClick={cancel}><ArrowLeft aria-hidden/></button>
+          </div>
+          <p className="mt-2">Можно любой рукой. Во время упражнения жесты отключены.</p>
+          <div className="my-4 flex flex-wrap gap-2 max-sm:[&_.btn]:min-w-22 max-sm:[&_.btn]:flex-col max-sm:[&_.btn]:gap-1 max-sm:[&_.btn]:px-1 max-sm:[&_.btn]:py-3">
+            {options.map(({id,label,icon:Icon}) => (
+              <button key={id} aria-pressed={choice === id}
+                className={`btn min-h-14 flex-1 gap-2 px-3 text-lg ${choice === id ? "btn-primary" : "bg-aida"}`}
+                onClick={() => {setChoice(id); if (active && mode) setMode(id);}}>
+                <Icon aria-hidden className="size-6"/>{label}
+              </button>
+            ))}
+          </div>
+          <p className="text-xl font-semibold">{options.find(o=>o.id===choice)?.text}</p>
+          {choice !== "dwell" && <p className="mt-2">Один раз — дальше, два — нажать. Для возврата выберите «Назад». Неудобно? Смените жест.</p>}
+          {active && mode ? <>
+            <div className="my-4 flex flex-wrap items-center gap-4 rounded-2xl bg-aida p-3">
+              <div className="relative mx-auto aspect-[4/3] w-full max-w-64 overflow-hidden rounded-xl bg-ink -scale-x-100">
+                <video ref={setVideo} autoPlay muted playsInline className="size-full object-contain" />
+                {choice !== "dwell" && <canvas ref={preview} width={512} height={384} className="absolute inset-0 size-full" aria-hidden />}
+              </div>
+              <div className="min-w-40 flex-1">
+                <p className="font-bold">Камера включена</p>
+                <p>{status || (choice === "dwell" ? "Наведите на «Готово»" : hint || "Раскройте ладонь")}</p>
+                {choice !== "dwell" && <p role="status" className="font-semibold text-leaf-deep">{trial || "Проба без нажатий"}</p>}
+              </div>
+            </div>
+            {detectionError
+              ? <button className="btn btn-primary w-full" onClick={retry}>Повторить распознавание</button>
+              : <button className="btn btn-primary w-full" disabled={poseStatus!=="ready"} onClick={()=>setOpen(false)}>Готово</button>}
+          </> : <>
+            <p className="mt-3 text-ink-soft">Камера останется включённой в саду. {privacy}</p>
+            {status && <p role="status" className="mt-3 rounded-2xl bg-sun-soft p-3">{status}</p>}
+            <button className="btn btn-primary mt-4 w-full" disabled={cam.status==="requesting"}
+              onClick={() => { setMode(choice); void cam.start(); }}>Включить и попробовать</button>
+          </>}
+          <p className="mt-3 text-ink-soft">Кнопки, касания и клавиатура доступны всегда.</p>
+          <button className="btn mt-2 w-full bg-aida px-3" onClick={cancel}><ArrowLeft aria-hidden/>Назад без камеры</button>
+        </>}
+        {open && cursor}
+      </dialog>
+      {!open && (cursorHost ? createPortal(cursor,cursorHost) : cursor)}
     </HandsFreeContext.Provider>
   );
 }
-
-const TURN_ON: Record<CameraStatus, string> = {
-  idle: "Управлять рукой",
-  requesting: "Разрешите камеру…",
-  active: "",
-  denied: "Камера запрещена в браузере",
-  unavailable: "Камера не найдена",
-  error: "Камера занята, ещё раз",
-};
 
 export function useHandsFree() {
   const ctx = useContext(HandsFreeContext);
@@ -141,9 +146,26 @@ export function useHandsFree() {
   return ctx;
 }
 
-/** Экран сам решает, когда можно управлять рукой (во время движения — нельзя). */
 export function useHandsControl({ cursor, screen, mirror }: HandsControl) {
   const { setControl } = useHandsFree();
   useEffect(() => { setControl({ cursor, screen, mirror }); }, [setControl, cursor, screen, mirror]);
   useEffect(() => () => setControl(null), [setControl]);
+}
+
+export function CameraTools({session = false, mirror = true}: {session?:boolean; mirror?:boolean}) {
+  const {cam,mode,turnOff,settings,hint} = useHandsFree();
+  const {setVideo} = cam;
+  const active = cam.status === "active";
+  if (!active && cam.status !== "requesting") return session ? null :
+    <button className="btn btn-quiet min-h-14 gap-2 px-3 text-lg" onClick={settings}>
+      <Hand aria-hidden className="size-6 max-[410px]:hidden"/>Жесты
+    </button>;
+  return <div className="flex flex-wrap items-center justify-center gap-2 max-sm:mx-auto max-sm:gap-1">
+    {active && mirror && <video ref={setVideo} autoPlay playsInline muted className="size-14 -scale-x-100 rounded-full bg-ink object-cover"/>}
+    {(!session || mirror) && <button className="btn btn-quiet min-h-14 px-3 text-lg" onClick={settings}>{mode ? "Жесты" : "Настроить жесты"}</button>}
+    {mode && (mode !== "dwell" || hint) && mirror && <span className="order-last w-full text-center text-base font-semibold sm:w-64 sm:text-left">{hint || "1 — дальше · 2 — нажать"}</span>}
+    <button className="btn btn-stop min-h-14 gap-2 px-3 text-lg" aria-label={active ? "Выключить камеру" : "Отменить запрос"} onClick={turnOff}>
+      <CameraOff aria-hidden className="size-5"/>{active ? <><span className="sm:hidden">Выключить</span><span className="max-sm:hidden">Выключить камеру</span></> : "Отменить запрос"}
+    </button>
+  </div>;
 }

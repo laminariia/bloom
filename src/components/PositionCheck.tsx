@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Check, Circle } from "lucide-react";
 import type { Arm } from "@/types";
-import { abductionAngle, type Quality } from "@/services/movementAnalyzer";
+import { abductionAngle, MAX_FRAME_GAP_MS, type Quality } from "@/services/movementAnalyzer";
 import { exerciseById } from "@/config/exercises";
 
 const CFG = exerciseById("abduction");
@@ -22,27 +22,24 @@ export function PositionCheck({ arm, register, onReady }: Props) {
   const [q, setQ] = useState<Quality>("no-person");
   const [stable, setStable] = useState(false);
   const okSince = useRef<number | null>(null);
+  const last = useRef(0);
+  const ready = useRef(onReady);
+  useEffect(() => { ready.current = onReady; });
 
   useEffect(() => {
     return register((f) => {
       const m = abductionAngle(f.landmarks, arm, f.aspect, CFG.minVisibility);
+      if (f.t - last.current > MAX_FRAME_GAP_MS || f.t <= last.current) okSince.current = null;
+      last.current = f.t;
       if (m.quality === "ok") okSince.current ??= f.t;
       else okSince.current = null;
       setQ(m.quality);
       setStable(okSince.current !== null && f.t - okSince.current > READY_MS);
+      if (okSince.current !== null && f.t - okSince.current >= READY_MS + 800) ready.current();
     });
   }, [arm, register]);
 
-  // Всё видно — дальше само: человек уже сидит в метре от экрана.
-  const ready = useRef(onReady);
-  useEffect(() => { ready.current = onReady; });
-  useEffect(() => {
-    if (!stable) return;
-    const id = setTimeout(() => ready.current(), 800);
-    return () => clearTimeout(id);
-  }, [stable]);
-
-  const shoulders = q !== "no-person" && q !== "swapped";
+  const shoulders = q === "ok" || q === "facing" || q === "arm-hidden";
   const armSeen = q === "ok" || q === "facing";
   const items = [
     { ok: shoulders, text: "Видны оба плеча" },

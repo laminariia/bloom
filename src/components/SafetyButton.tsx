@@ -5,20 +5,21 @@ import { HeartPulse, Phone } from "lucide-react";
 /** Всегда доступная кнопка: при боли или плохом самочувствии занятие прекращается. */
 export function SafetyButton({ onOpen, onStop }: { onOpen?: () => void; onStop: () => void }) {
   const [open, setOpen] = useState(false);
+  const dialog = useRef<HTMLDialogElement>(null);
   const stopRef = useRef<HTMLButtonElement>(null);
-  useEffect(() => { if (open) stopRef.current?.focus(); }, [open]);
+  useEffect(() => { if (open) { dialog.current?.showModal(); stopRef.current?.focus(); } }, [open]);
 
   return (
     <>
       <button
-        className="btn btn-stop min-h-14 px-5 text-lg"
+        className="btn btn-stop min-h-14 px-5 text-lg max-sm:[&>svg]:hidden"
         onClick={() => { onOpen?.(); setOpen(true); }}
       >
         <HeartPulse className="size-6" aria-hidden />
         <span className="whitespace-nowrap"><span className="sm:hidden">Мне плохо</span><span className="hidden sm:inline">Мне больно или плохо</span></span>
       </button>
       {open && (
-        <div className="fixed inset-0 z-50 grid place-items-center bg-ink/40 p-4">
+        <dialog ref={dialog} aria-labelledby="safety-title" onCancel={e => e.preventDefault()} className="m-auto max-h-[95dvh] w-[min(95vw,32rem)] overflow-y-auto rounded-3xl bg-linen text-ink backdrop:bg-ink/40">
           <div role="alertdialog" aria-modal="true" aria-labelledby="safety-title" className="linen w-full max-w-lg p-8">
             <h2 id="safety-title" className="text-3xl font-bold">Остановитесь и отдохните</h2>
             <p className="mt-4 text-xl leading-relaxed">
@@ -41,7 +42,7 @@ export function SafetyButton({ onOpen, onStop }: { onOpen?: () => void; onStop: 
               Завершить занятие
             </button>
           </div>
-        </div>
+        </dialog>
       )}
     </>
   );

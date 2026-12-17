@@ -28,14 +28,18 @@ Home, seated or standing in front of a camera. One affected arm (left or right, 
 
 ## Capabilities and Constraints
 
-- MVP movement for all three games: shoulder abduction (arm moved to the side) within the user's calibrated range. Parameters live in one config meant for a specialist.
-- Three games: water a flower, plant a seed, harvest a fruit.
-- Currency: "Капли". Plants have three stages: seed, sprout, bloom. The garden never wilts.
+- Four prototype movements within a comfortable personal range: shoulder abduction, forward reach, hand to mouth and cross-body reach. Per-movement settings require clinical review.
+- Three optional sequences use five imaginary tasks: lift an empty hand as if holding a cup, water a plot, reach for an apple, brush a leaf from the opposite shoulder or adjust a backpack strap there. No real object or swallowing required.
+- Exercise control always allows a pause, skip or exit. There is no countdown to resume between tasks. A separate test mode never writes to the garden or history.
+- The first completed task of a local day awards 10 drops for a random seed. Repeating a task cannot increase the daily reward. Harvesting yields coins for plots, daily offers and luck. Plants grow through three stages and never wilt.
+- The garden demo at `/?demo=1` uses an isolated in-memory farm. Its time, purchases and selected rewards never affect saved progress.
 - No avatars, ratings, leaderboards or competitive mechanics.
 - No medical claims: game counters are not recovery metrics.
 - The app never prescribes exercises and never increases load automatically.
 - Tracking lost → no counting, pause and a hint. Healthy arm movement is never counted.
-- Camera only after explicit permission; stream stops after the session; the user can stop any time; a stop-if-pain message is always reachable.
+- Enable the camera by explicit choice. Session-only streams stop at exit. Opting into hands-free menus keeps the camera visible and active in the garden until switched off or the page closes. Cancel late grants. Keep a safety exit reachable.
+- Menu input is optional: dwell pointer, pinch or closing a hand. One complete squeeze advances focus after the series window, two activate it, longer series cancel. Use a Back button. Disable gesture commands during movement. Keyboard, mouse and touch remain available.
+- Read [research](docs/RESEARCH.md) and [validation limits](docs/VALIDATION.md) before changing thresholds.
 
 ## Evidence on Hand
 

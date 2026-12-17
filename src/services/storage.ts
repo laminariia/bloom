@@ -1,4 +1,5 @@
 import type { Calibration, GardenState, MovementId } from "@/types";
+import { createFarm, restoreFarm } from "./farm";
 
 const KEY = "bloom.garden.v1";
 
@@ -7,6 +8,7 @@ export const PLOT_COUNT = 8;
 export function defaultState(): GardenState {
   return {
     version: 1,
+    farm: createFarm(),
     arm: null,
     calibrations: {},
     drops: 5,
@@ -37,6 +39,7 @@ function sanitize(raw: unknown): GardenState {
   const num = (v: unknown, fb: number) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : fb);
   return {
     ...d,
+    farm: restoreFarm(r.farm, r.plots, r.drops, Date.now()),
     arm: r.arm === "left" || r.arm === "right" ? r.arm : null,
     calibrations: calibrations(raw as Record<string, unknown>),
     drops: num(r.drops, d.drops),

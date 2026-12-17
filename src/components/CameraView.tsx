@@ -11,6 +11,7 @@ interface Props {
   landmarksRef: RefObject<Landmark[] | null>;
   arm: Arm;
   tracking: Tracking;
+  error?: boolean;
   hint?: string | null;
   /** Предмет в руке и цель движения, если идёт задание. */
   overlay?: RefObject<Overlay | null>;
@@ -30,7 +31,7 @@ const ARM_IDX = {
  * Окно камеры, зеркальное как в зеркале. Поверх рисуется отслеживаемая рука
  * (зелёная — распознана, серая — потеряна), предмет в руке и цель. Видео нигде не сохраняется.
  */
-export function CameraView({ setVideo, landmarksRef, arm, tracking, hint, overlay, synthetic, plain, className = "" }: Props) {
+export function CameraView({ setVideo, landmarksRef, arm, tracking, error, hint, overlay, synthetic, plain, className = "" }: Props) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const video = useRef<HTMLVideoElement | null>(null);
   const trackingRef = useRef(tracking);
@@ -45,31 +46,32 @@ export function CameraView({ setVideo, landmarksRef, arm, tracking, hint, overla
       if (!c) return;
       const { clientWidth: cw, clientHeight: ch } = c;
       // Округление обязательно: при масштабе 125% размер дробный, и холст пересоздавался бы каждый кадр.
-      const bw = Math.round(cw * devicePixelRatio), bh = Math.round(ch * devicePixelRatio);
+      const ratio = Math.min(2, devicePixelRatio);
+      const bw = Math.round(cw * ratio), bh = Math.round(ch * ratio);
       if (c.width !== bw || c.height !== bh) { c.width = bw; c.height = bh; }
       const ctx = c.getContext("2d")!;
-      ctx.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0);
+      ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
       ctx.clearRect(0, 0, cw, ch);
-      const lms = plain ? null : landmarksRef.current;
+      const lms = plain || trackingRef.current === "idle" ? null : landmarksRef.current;
       // Тестовая поза задана в квадратном кадре; реальная — в кадре видео.
       const vw = synthetic ? 1 : v?.videoWidth ?? 0, vh = synthetic ? 1 : v?.videoHeight ?? 0;
       if (!lms || !vw) return;
-      // object-fit: cover — пересчёт нормированных координат в координаты блока.
-      const s = Math.max(cw / vw, ch / vh);
+      // Показываем весь кадр, включая края широкоугольной камеры.
+      const s = synthetic ? Math.max(cw / vw, ch / vh) : Math.min(cw / vw, ch / vh);
       const ox = (cw - vw * s) / 2, oy = (ch - vh * s) / 2;
       const toPx = (p: { x: number; y: number }) => ({ x: ox + p.x * vw * s, y: oy + p.y * vh * s });
       ctx.lineCap = ctx.lineJoin = "round";
       if (synthetic) drawBody(ctx, lms, arm, toPx);
       const ok = trackingRef.current === "ok";
-      const pts = ARM_IDX[arm].map((i) => lms[i]).filter((p) => (p?.visibility ?? 0) > 0.3).map(toPx);
-      if (pts.length >= 2) {
+      const pts = ARM_IDX[arm].map((i) => lms[i]).map(p => (p?.visibility ?? 0) > 0.3 ? toPx(p) : null);
+      if (pts.some(Boolean)) {
         ctx.strokeStyle = ok ? "#6fa84e" : "#c5d6c3";
         ctx.lineWidth = 10;
         ctx.beginPath();
-        pts.forEach(({ x, y }, i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+        pts.forEach((p, i) => { if (p) { if (pts[i - 1]) ctx.lineTo(p.x, p.y); else ctx.moveTo(p.x, p.y); } });
         ctx.stroke();
         ctx.fillStyle = ok ? "#2f6b34" : "#8a9a8c";
-        pts.forEach(({ x, y }) => { ctx.beginPath(); ctx.arc(x, y, 9, 0, Math.PI * 2); ctx.fill(); });
+        pts.forEach(p => { if (p) { ctx.beginPath(); ctx.arc(p.x, p.y, 9, 0, Math.PI * 2); ctx.fill(); } });
       }
       const ov = overlay?.current;
       if (ov && ok) drawOverlay(ctx, lms, toPx, vw / vh, { w: cw, h: ch }, ov, anim.current, performance.now());
@@ -79,11 +81,12 @@ export function CameraView({ setVideo, landmarksRef, arm, tracking, hint, overla
   }, [arm, landmarksRef, overlay, synthetic, plain]);
 
   const pill =
+    error ? { text: "Распознавание остановлено", cls: "bg-rose text-white" } :
     tracking === "ok"
       ? { text: "Рука видна", cls: "bg-leaf text-white" }
       : tracking === "lost"
         ? { text: "Руку не видно", cls: "bg-sun text-ink" }
-        : { text: "Камера включается…", cls: "bg-linen text-ink" };
+        : { text: "Запускаем распознавание…", cls: "bg-linen text-ink" };
 
   return (
     <div className={`relative overflow-hidden rounded-[1.25rem] ${synthetic ? "bg-[#26402f]" : "bg-ink"} ${className}`}>
@@ -91,7 +94,7 @@ export function CameraView({ setVideo, landmarksRef, arm, tracking, hint, overla
         {!synthetic && (
           <video
             ref={(el) => { video.current = el; return setVideo?.(el); }}
-            className="size-full object-cover"
+            className="size-full object-contain"
             playsInline
             muted
             autoPlay

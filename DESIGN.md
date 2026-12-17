@@ -1,6 +1,6 @@
 ---
 name: Bloom
-description: A home arm-rehabilitation game where every recognised movement embroiders a cross-stitch garden.
+description: A home arm-rehabilitation app with textile controls and a voxel garden.
 colors:
   aida: "#e6efe2"
   aida-hole: "#c5d6c3"
@@ -129,21 +129,21 @@ components:
 
 ## Overview
 
-**Creative North Star: "The Embroidered Sampler"**
+**The garden and its controls**
 
-Bloom is a cross-stitch sampler worked on pale mint aida. The page itself is the canvas: its hole grid shows through everywhere, and the garden is a framed sampler whose every plant, tree, cloud, drop and fruit is a true X-stitch pattern snapped to the canvas grid. Each recognised arm movement adds stitches, and stitches never come undone. The system refuses both the glossy casual-farm look and the clinical dashboard.
+The garden is a sunny voxel diorama. Sculta models provide the soil, fence, plants and seed packet. Each completed daily task earns drops once per day. The player plants a seed and sees it grow in real time. See [the garden specification](docs/GARDEN.md).
 
-Everything outside the sampler is linen and thread. Panels are pale linen pieces with a dashed running-stitch inner edge instead of borders or shadows; buttons carry the same stitched edge in their own thread colour. Type is one family, Golos Text, set large and plain, because the people using it are often older, recovering from a stroke, with reduced vision and fine-motor control. One obvious action per screen, very large targets, and a safety exit that is always present.
+Outside the garden, keep the pale green canvas and linen controls. Panels are pale linen pieces with a dashed running-stitch inner edge instead of borders or shadows; buttons carry the same stitched edge in their own thread colour. Type is one family, Golos Text, set large and plain, because the people using it are often older, recovering from a stroke, with reduced vision and fine-motor control. One obvious action per screen, very large targets, and a safety exit that is always present.
 
-Density is low and the hierarchy is blunt: the embroidered garden fills most of the first viewport, the primary action sits directly under (or, on phones, sticky over) it, and secondary text stays short.
+Keep the start action above the garden and reserve a large target for each plot. Place purchase and planting actions below the scene.
 
 **Key Characteristics:**
 - Pale mint aida ground with a visible 14px hole grid on every page.
-- Garden drawn as grid-snapped cross-stitch inside a rose dashed sampler border with corner motifs.
+- Orthographic voxel garden with a readable foreground and a quieter landscape.
 - Linen panels with a dashed running-stitch inner edge; no shadows, no solid borders.
 - Golos Text only, large and plain; tabular numerals for counts.
 - Primary targets 64–80px tall; the safety button is always on screen during a session.
-- Stitch-by-stitch growth as the signature motion.
+- A sprout, a young plant and a mature model show growth.
 
 ## Colors
 
@@ -154,11 +154,11 @@ A soft botanical palette: pale mint canvas, deep spruce ink, and embroidery-flos
 - **Leaf Wash** (leaf-soft): active nav item and the tasks counter chip.
 
 ### Secondary
-- **Sampler Rose** (rose): the thread of the sampler frame, the selection outline around a chosen plot or the tree, and the target mark on the arm meter. Never a fill for large areas.
+- **Sampler Rose** (rose): visible keyboard and gesture focus ring, the thread of the sampler frame, the selection outline around a chosen plot or the tree, and the target mark on the arm meter. Never a fill for large areas.
 - **Rose Wash** (rose-soft) with **Rose Thread** (rose-deep) text: the safety button, the emergency notice and the "тест" tag. Rose here means "stop / care", never decoration.
 
 ### Tertiary
-- **Sunflower** (sun): focus ring, the "changed plot" glow outline, the movement arc in the demo, the hold state of the arm meter. **Sun Wash** (sun-soft): text selection and the storage-error banner.
+- **Sunflower** (sun): the "changed plot" glow outline, the movement arc in the demo, the hold state of the arm meter. **Sun Wash** (sun-soft): text selection and the storage-error banner.
 - **Cornflower Water** (water) on **Water Wash** (water-soft): drops, the in-game currency, everywhere it is counted.
 - **Bark** (bark): tree trunks and soil family; reserved for the embroidery.
 
@@ -203,10 +203,8 @@ Counts (drops, tasks, reps, stats) use tabular numerals at 1.25–1.875rem bold.
 
 ## Layout
 
-The canvas grid is the literal layout armature. The garden is an SVG whose coordinates are counted in canvas cells (10 units per cell); the tree, the plots (11×16 cells each) and every decoration are placed on whole cells.
+Each plot is an accessible button over the same camera view. Use four columns and two rows at 640px and above. At smaller widths use two columns and four rows. Keep the start action above both layouts.
 
-- **Wide (≥768px):** garden 92×48 cells, tree on the left, 4×2 plots across, decor in the sky and grass row; below it a two-column row: plot info panel (fluid) and the start button column (320px).
-- **Phone (<768px):** garden 51×77 cells, tree on top, **4×2 plots** below it so the whole garden fits in the first screen. The start button (80px tall) is fixed above the bottom tab bar, with a one-line hint above it; the page pads its bottom (176px) so nothing hides behind it.
 - **Container:** max 72rem (1152px), side padding 16px, 24px from 640px.
 - **Rhythm:** 20–24px between blocks, 24px panel padding (32px from 640px), 12px between list rows, 8px inside chips and nav.
 - **Header:** sticky, 72px tall, on aida (wordmark, nav, counters). Below 640px the nav moves to a fixed linen tab bar at the bottom, respecting the safe-area inset.
@@ -214,7 +212,7 @@ The canvas grid is the literal layout armature. The garden is an SVG whose coord
 
 ## Elevation & Depth
 
-Bloom is flat. There are no box-shadows anywhere in the build. Depth comes from material: aida canvas at the bottom, linen pieces laid on it, and thread stitched into both. Dialogs separate from the page with a Spruce Ink scrim at 35–40% opacity, not with a shadow.
+Keep the rehabilitation interface flat. Inside the farm, use directional light on the model faces and short contact shadows for depth.
 
 ### Named Rules
 **The Running-Stitch Edge Rule.** A container is defined by a dashed running-stitch line set 7px inside its edge (2px, Spruce Ink Soft at 22%), never by a solid border or a drop shadow.
@@ -249,11 +247,13 @@ Big, soft and stitched: each button carries a dashed inner edge in its own text 
 ### Navigation
 Wordmark left, two items, counters right. Items are 48px tall, 1.125rem semibold with a 24px outline icon; inactive in Ink Soft with a linen hover, active on Leaf Wash in Leaf Deep with `aria-current`. On phones a fixed linen tab bar holds the same two items as 64px stacked icon-and-label tabs.
 
-### Embroidered Garden (signature)
-The sampler: aida canvas (18px radius) inside a rose dashed border (8/6 dash, 55% opacity) with a small rose-and-yolk cross motif in each corner. The tree, plots and decor are X-stitch patterns on the grid. **Free plots** show only stitched soil. **Locked plots** are drawn as printed charts: a pale linen square ruled in a thin chart grid (every fifth line heavier) with a padlock outline, i.e. the pattern not yet stitched. **Selection** is a rose dashed outline; a **changed plot** glows with a pulsing Sunflower dashed outline until it is noticed and re-stitches itself.
+### Garden
 
-### Stitch-by-stitch growth (signature motion)
-When a plant changes stage its stitches appear one by one, bottom row first: each cross scales from 0.2 and rotates from -35° over 420ms on the expo-out curve, staggered 6–18ms per stitch. The reward dialog replays this for the changed plot or the earned drop/apple.
+A plus marks a free bed. A lock and a coin price mark an unowned bed. Mature plants have a check and a name. Timers show when growing plants will be ready. Focus and selection must stay visible with motion disabled.
+
+### Growth and rewards
+
+The seed packet opens before revealing a model. Foliage moves gently, the frost rose freezes its own bed and the black hole has an orbiting disk. With reduced motion, show the final frame immediately. The user's rehabilitation history remains independent of the harvest.
 
 ### Rep stitches
 Reps in a task are a row of cells: done reps are rose X-stitches (the newest one sews itself in), remaining reps are dashed chart squares. Paired with an "N из M" count in 1.5rem bold.
@@ -268,11 +268,11 @@ A 28px pill track in Aida Hole; the fill is Garden Leaf while moving, Sunflower 
 
 ### Do:
 - **Do** keep the aida hole grid visible behind every screen.
-- **Do** draw any new garden object as an X-stitch pattern in the floss table, snapped to whole canvas cells.
+- **Do** generate garden objects in Sculta and reuse them in the market and inventory.
 - **Do** define containers with the dashed running-stitch inner edge on linen (1.5rem radius).
-- **Do** keep primary actions at least 64px tall (56px for the safety button and secondary actions in tight rows), and give phone users the start button fixed above the tab bar.
+- **Do** keep primary actions at least 64px tall (56px for the safety button and secondary actions in tight rows), and keep the start action easy to find on phones.
 - **Do** keep the safety button on screen for the whole session.
-- **Do** pair every reward with its visible garden change, stitched in on screen.
+- **Do** state the earned drops and give access to the garden.
 - **Do** honour reduced motion: stitch-in and the plot glow switch off, and framer-motion follows the user setting.
 
 ### Don't:
@@ -280,4 +280,4 @@ A 28px pill track in Aida Hole; the fill is Garden Leaf while moving, Sunflower 
 - **Don't** grid-snap the movement demo; its continuous rotation is the instruction.
 - **Don't** use a second typeface, uppercase tracked labels, or body copy below 1.125rem.
 - **Don't** use rose for anything but the frame, selection and stop/care; don't use leaf for anything but the action.
-- **Don't** make the garden glossy, gradient-lit or 3D; it is thread on canvas.
+- **Don't** add effects that obscure controls, strobe or pressure the user to exercise.

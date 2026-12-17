@@ -25,7 +25,7 @@ export function RepChecks({ reps, total, streak }: { reps: number; total: number
           ),
         )}
       </ol>
-      <span className="tabular text-2xl font-bold">
+      <span aria-live="polite" className="tabular text-2xl font-bold">
         {reps} <span className="text-ink-soft">из {total}</span>
       </span>
       {streak >= 2 && (
@@ -61,8 +61,8 @@ export function ArmMeter({ frame, rule, kind, cue = "Держите…" }: { fra
         : holding
           ? kind === "reps" ? cue : `${cue} ${left} с`
           : frame.phase === "returning"
-            ? "Отлично! Теперь опустите руку"
-            : "Дотянитесь до цели в кольце";
+            ? "Вернитесь в исходное положение"
+            : "Двигайтесь к цели, пока удобно";
   return (
     <div>
       <p className="text-xl font-semibold" aria-live="polite">{msg}</p>

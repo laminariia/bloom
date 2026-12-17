@@ -1,7 +1,7 @@
 @import "tailwindcss";
 
 @theme {
-  --font-sans: var(--font-golos), system-ui, sans-serif;
+  --font-sans: "Golos Text Variable", system-ui, sans-serif;
 
   --color-aida: #e6efe2;
   --color-aida-hole: #c5d6c3;
@@ -42,12 +42,12 @@ body {
 
 /* Кнопка под кружком управления рукой (HandCursor). */
 [data-air-hover] {
-  outline: 5px solid var(--color-sun);
+  outline: 5px solid var(--color-rose);
   outline-offset: 4px;
 }
 
-:focus-visible {
-  outline: 3px solid var(--color-sun);
+:focus-visible, [data-gesture-focus] {
+  outline: 4px solid var(--color-rose);
   outline-offset: 3px;
   border-radius: 0.75rem;
 }
@@ -171,4 +171,34 @@ body {
   .plot-glow {
     animation: none;
   }
+}
+
+:where(button, a[href], [role=button], input) { scroll-margin-block: 11rem; }
+:where(button:not(:disabled), a[href], [role=button]) { cursor: pointer; }
+svg [role=button]:is(:focus-visible,[data-gesture-focus],[data-air-hover]) > rect:first-child {
+  stroke: var(--color-rose);
+  stroke-width: 5px;
+  fill: var(--color-sun-soft);
+}
+:where(h1,h2,h3,p,.btn) { overflow-wrap: anywhere; }
+.btn { line-height:1.2; }
+.btn > svg { flex-shrink:0; }
+dialog.linen { position:fixed; }
+html:has(dialog[open]) { overflow:hidden; }
+@media (max-width: 399px) {
+  .btn { padding-inline: .8rem; font-size:1.125rem; gap:.35rem; }
+  header .btn { padding-inline:.7rem; }
+  header > div[aria-live] { gap:.125rem; }
+  header > div[aria-live] > span { padding-inline:.4rem; gap:.2rem; }
+}
+@media (prefers-reduced-motion:reduce) {
+  *, *::before, *::after { transition-duration:0s !important; animation:none !important; scroll-behavior:auto !important; }
+  .btn:active:not(:disabled) { transform:none; }
+}
+
+@media (min-width:768px) {
+  .garden-main > svg { max-height: max(22rem, calc(100dvh - 15rem)); }
+}
+@media (max-height:540px) {
+  header.sticky { position:relative; }
 }

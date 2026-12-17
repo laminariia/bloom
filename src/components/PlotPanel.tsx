@@ -33,7 +33,7 @@ export function PlotPanel({ garden, selected }: { garden: GardenState; selected:
         <h2 className="text-2xl font-bold">Яблоня</h2>
         <p className="mt-1 text-ink-soft">
           Собрано яблок: <b className="tabular text-ink">{garden.fruitsHarvested}</b>. Яблоки собирают в задании
-          «Собери урожай», на ветках всегда завязываются новые.
+          «Сорвите яблоки», на ветках всегда завязываются новые.
         </p>
       </>
     );
@@ -93,7 +93,7 @@ export function PlotPanel({ garden, selected }: { garden: GardenState; selected:
             <button className="btn btn-primary mt-4 w-full sm:w-auto" disabled={!!lack} onClick={() => apply((s) => buyWater(s, plot.id))}>
               <Droplets className="size-6" aria-hidden /> Полить <Price n={COST.water} />
             </button>
-            {lack && <p className="mt-2 text-base text-ink-soft">{lack} Или полейте его в задании «Полей цветок».</p>}
+            {lack && <p className="mt-2 text-base text-ink-soft">{lack} Или полейте его в задании «Полейте грядку».</p>}
           </>
         ) : (
           <p className="mt-3 text-ink">Этот цветок уже распустился и будет цвести всегда.</p>

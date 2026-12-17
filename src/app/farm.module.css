@@ -1,0 +1,169 @@
+.main {
+  width: min(100%, 72rem);
+  margin-inline: auto;
+  padding: 1rem clamp(.75rem, 3vw, 1.5rem) 7rem;
+}
+
+.heading, .demoBanner {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: .75rem 1.5rem;
+}
+
+.heading h1 {
+  font-weight: 760;
+  font-size: clamp(2rem, 4vw, 3rem);
+  line-height: 1.08;
+  letter-spacing: -.035em;
+  margin-bottom: .4rem;
+}
+
+.heading p, .panel p, .demoBanner p {
+  color: var(--ink-soft, #46604f);
+}
+
+.figures {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  column-gap: 1.5rem;
+  row-gap: .4rem;
+  margin-block: .9rem .65rem;
+  font-size: 1rem;
+}
+
+.figures span, .panel p:has(svg) {
+  display: flex;
+  align-items: center;
+  gap: .4rem;
+}
+
+.figures strong {
+  font-size: 1.15rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.drop { color: #2f6fb3; }
+.coin { color: #825716; }
+
+.notice {
+  margin-block: .25rem;
+  font-size: 1rem;
+  min-height: 1.5rem;
+  color: #285a40;
+}
+
+.controls { display: grid; gap: .75rem; }
+.plotActions { scroll-margin: 7rem 0 6rem; }
+.inspection { display: flex; align-items: center; gap: 1rem; }
+.inspection button { margin: .6rem .5rem 0 0; }
+.closeup { width: 10rem; flex: none; aspect-ratio: 1; background: #e4efdc; border-radius: .9rem; }
+.switches, .group, .options { display: flex; flex-wrap: wrap; gap: .5rem; }
+.switches > button { flex: 1; }
+.switches > button[aria-pressed="true"] { background: #d4e7ca; }
+
+.panel, .demoBanner {
+  border: 1px solid #c4d3be;
+  border-radius: 1rem;
+  background: #f7faf4;
+  padding: clamp(.8rem, 2vw, 1.25rem);
+}
+
+.demoBanner {
+  background: #fff4d9;
+  margin-bottom: 1rem;
+}
+
+.panel h2 {
+  margin-bottom: .55rem;
+  font-size: clamp(1.25rem, 2vw, 1.5rem);
+  font-weight: 720;
+  line-height: 1.25;
+}
+
+.panel p + button, .panel progress + button, .panel > button + button, .panel button + p, .group + .group {
+  margin-top: .65rem;
+}
+
+.demoTools { margin-top: .85rem; scroll-margin-top: 5rem; }
+.demoBanner .demoLink { min-height: 44px; margin: 0 0 0 auto; align-items: center; }
+.product { display: block; width: 6.25rem; height: 6.25rem; align-self: center; }
+.item { display: block; width: 3rem; height: 3rem; }
+.progress { display: block; width: 100%; max-width: 24rem; accent-color: #285d39; }
+.market {
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: .65rem;
+  padding: 0;
+  margin: .8rem 0 0;
+}
+
+.market li {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: start;
+  gap: .5rem;
+  padding: .75rem;
+  border-radius: .8rem;
+  background: #eaf1e5;
+}
+
+.group { align-items: center; }
+.group select {
+  min-height: 3.5rem;
+  max-width: 100%;
+  border: 1px solid #8ba184;
+  border-radius: .75rem;
+  padding: .5rem .75rem;
+  background: #fff;
+  font: inherit;
+}
+
+.odds { padding: 0; margin: .65rem 0 0; list-style: none; max-width: 25rem; }
+.stockHeading { margin-top: .85rem; font-weight: 700; }
+.stock {
+  list-style: none;
+  display: flex;
+  gap: .4rem;
+  flex-wrap: wrap;
+  margin: .4rem 0 0;
+  padding: 0;
+}
+.stock li {
+  display: inline-flex;
+  align-items: center;
+  gap: .35rem;
+  background: #e6efe2;
+  border-radius: .6rem;
+  padding: .4rem .65rem;
+}
+.odds li {
+  display: flex;
+  justify-content: space-between;
+  gap: .5rem;
+  padding: .35rem 0;
+  border-bottom: 1px solid #d5e2d1;
+}
+
+.demoLink { display: inline-flex; align-items: center; min-height: 3.5rem; margin-top: .35rem; text-decoration: underline; }
+.loading {
+  width: 100%;
+  background: #e4eee0;
+  border-radius: 1rem;
+  aspect-ratio: 2.1;
+}
+
+@media (max-width: 42rem) {
+  .inspection { flex-direction: column; align-items: stretch; }
+  .closeup { width: 7rem; align-self: center; }
+  .inspection button { width: 100%; }
+  .loading { aspect-ratio: 1.05; }
+  .market { grid-template-columns: 1fr; }
+  .market li { flex-direction: row; flex-wrap: wrap; align-items: center; }
+  .heading > a { width: 100%; }
+  .figures { column-gap: .75rem; }
+}

@@ -1,5 +1,5 @@
 import type { ActionId, GardenState, PlantKind, PlantStage, Plot } from "@/types";
-import { actionById } from "@/config/exercises";
+import { earnFarmDrops } from "./farm";
 
 export const COST = { plant: 3, water: 2, plot: 10 } as const;
 export const WATER_PER_STAGE = 2;
@@ -15,15 +15,10 @@ export const kindName = (k: PlantKind) => KINDS.find((x) => x.kind === k)!.name;
 export interface RewardEvent {
   action: ActionId | null;
   drops: number;
-  /** Из них бонус за ровную серию. */
-  bonus: number;
-  plotId: number | null;
-  /** Что произошло в саду, коротко. */
   change: string;
 }
 
 const growing = (p: Plot) => p.plant && p.plant.stage < 2;
-const freePlot = (s: GardenState) => s.plots.find((p) => p.unlocked && !p.plant) ?? null;
 export const growingPlot = (s: GardenState) =>
   s.plots.find((p) => p.id === s.highlightPlot && growing(p)) ?? s.plots.find(growing) ?? null;
 
@@ -52,48 +47,23 @@ function plant(s: GardenState, plotId: number, kind: PlantKind): GardenState {
 }
 
 const CHANGE: Record<ActionId, string> = {
-  drink: "Вода выпита — сил прибавилось",
-  water: "Земля полита",
-  apple: "Яблоки в корзине, на ветке завязались новые",
-  leaf: "Листья сметены в компост",
-  belt: "Ремень пристёгнут — можно ехать",
+  drink: "Чашка у губ. Движение выполнено",
+  water: "Движение с лейкой выполнено",
+  apple: "Движение с корзиной выполнено",
+  leaf: "Движение с листьями выполнено",
+  belt: "Лямка рюкзака на месте",
 };
 
-/**
- * Награда за выполненный шаг сценария. Без траты капель: шаг сам делает дело в саду.
- * Ровная серия (ни одного сорванного удержания) даёт бонус; сорванная ничего не отнимает.
- */
-export function completeTask(s: GardenState, action: ActionId, clean = false): { state: GardenState; event: RewardEvent } {
-  const a = actionById(action);
-  const bonus = clean ? a.bonus : 0;
-  const reward = a.reward + bonus;
-  let next: GardenState = { ...s, drops: s.drops + reward, tasksCompleted: s.tasksCompleted + 1 };
-  let plotId: number | null = null;
-  let change = CHANGE[action];
-
-  if (action === "water") {
-    const p = growingPlot(next);
-    if (p) {
-      const r = water(next, p.id);
-      next = r.s;
-      plotId = p.id;
-      change = r.bloomed ? "Цветок расцвёл!" : "Цветок полит и подрос";
-    }
-  } else if (action === "apple") {
-    next = { ...next, fruitsHarvested: next.fruitsHarvested + (a.reps ?? 1) };
-  }
-  return { state: next, event: { action, drops: reward, bonus, plotId, change } };
+export function completeTask(s: GardenState, action: ActionId): { state: GardenState; event: RewardEvent } {
+  const farm = earnFarmDrops(s.farm, Date.now());
+  return {
+    state: { ...s, farm, tasksCompleted: s.tasksCompleted + 1 },
+    event: { action, drops: farm.drops - s.farm.drops, change: CHANGE[action] },
+  };
 }
 
-/** Сценарий пройден целиком: на свободной грядке появляется семечко. */
-export function completeScenario(s: GardenState, drops: number): { state: GardenState; event: RewardEvent } {
-  const p = freePlot(s);
-  if (!p) return { state: s, event: { action: null, drops, bonus: 0, plotId: null, change: "Свободных грядок нет — откройте новую за капли" } };
-  const kind = s.unlockedKinds[s.tasksCompleted % s.unlockedKinds.length];
-  return {
-    state: plant(s, p.id, kind),
-    event: { action: null, drops, bonus: 0, plotId: p.id, change: `За разминку — семечко на грядке: ${kindName(kind).toLowerCase()}` },
-  };
+export function completeScenario(drops: number): RewardEvent {
+  return { action: null, drops, change: drops ? "Капли можно обменять на семя в саду" : "Разминка завершена" };
 }
 
 /* Действия в саду за капли. Возвращают null, если капель не хватает. */

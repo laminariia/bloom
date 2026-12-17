@@ -4,12 +4,14 @@ import type { NextConfig } from "next";
 const pages = process.env.PAGES_BASE_PATH;
 
 const nextConfig: NextConfig = {
-  // Статический экспорт пока не поддерживает cacheComponents и partialPrefetching.
+  devIndicators: false,
+  // Новое занятие при каждом входе. Камера живёт в общем layout.
   ...(pages !== undefined
     ? { output: "export", basePath: pages, trailingSlash: true, images: { unoptimized: true } }
-    : { cacheComponents: true, partialPrefetching: true }),
+    : { cacheComponents: false }),
   env: { NEXT_PUBLIC_BASE_PATH: pages ?? "" },
   turbopack: {
+    root: process.cwd(),
     rules: {
       "*.css": {
         loaders: ["@tailwindcss/turbopack"],
