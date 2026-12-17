@@ -1,12 +1,13 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { RotateCcw, Volume2, VolumeX } from "lucide-react";
-import { useHandsFree } from "@/components/HandsFree";
+import { pinDialogToGarden, useHandsFree } from "@/components/HandsFree";
 import { FARM_CROPS, coins, type FarmCropId } from "@/services/farm";
 import { drawSeedScene, scenes } from "@/lib/seed-scene";
 import { playSeedAudio } from "@/lib/seed-audio";
 import { useMedia } from "@/hooks/useMedia";
 import styles from "./SeedReveal.module.css";
+import gardenDialog from "./GardenDialog.module.css";
 
 interface Props {
   kind: FarmCropId;
@@ -20,7 +21,8 @@ export function SeedReveal({kind, chance, sound, setSound, onClose}: Props) {
   const ref = useRef<HTMLDialogElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const stage = useRef<HTMLDivElement>(null);
-  const { setCursorHost } = useHandsFree();
+  const { mountCursorHost } = useHandsFree();
+  const opener = useRef<HTMLElement | null>(null);
   const crop = FARM_CROPS[kind];
   const title = scenes[kind][2];
   const reduced = useMedia("(prefers-reduced-motion: reduce)", false);
@@ -31,16 +33,22 @@ export function SeedReveal({kind, chance, sound, setSound, onClose}: Props) {
 
   useEffect(() => {
     const dialog = ref.current!;
-    dialog.showModal();
-    setCursorHost(dialog);
+    const previousFocus = document.activeElement;
+    opener.current = previousFocus instanceof HTMLElement && previousFocus !== document.body
+      ? previousFocus
+      : document.querySelector<HTMLElement>("dialog[open] [data-dialog-close]");
+    const unpin = pinDialogToGarden(dialog);
     const previous = document.body.style.overflow;
     document.body.style.overflow = "hidden";
+    dialog.showModal();
+    const releaseCursor = mountCursorHost(dialog);
     return () => {
-      document.body.style.overflow = previous;
-      setCursorHost(null);
       dialog.close();
+      releaseCursor();
+      unpin();
+      document.body.style.overflow = previous;
     };
-  }, [setCursorHost]);
+  }, [mountCursorHost]);
 
   useEffect(() => {
     const surface = canvas.current!;
@@ -91,11 +99,23 @@ export function SeedReveal({kind, chance, sound, setSound, onClose}: Props) {
     setDone(true);
   }
 
+  function closeReveal() {
+    ref.current?.close();
+    const previous = opener.current;
+    if (previous?.isConnected) {
+      const target = previous.matches(":disabled")
+        ? previous.closest("dialog")?.querySelector<HTMLElement>("[data-dialog-close]")
+        : previous;
+      target?.focus({ preventScroll: true });
+    }
+    onClose();
+  }
+
   const shown=done || reduced;
   const wide=crop.rarity==="Мифическое" || crop.rarity==="Редкое";
   return <dialog ref={ref} aria-modal="true" aria-label={shown ? crop.name : "Открытие пакета"}
-    className={styles.scene} data-wide={wide} data-kind={kind}
-    onCancel={event => { event.preventDefault(); if(shown) onClose(); else skip(); }}>
+    className={styles.scene + " " + gardenDialog.frame} data-wide={wide} data-kind={kind}
+    onCancel={event => { event.preventDefault(); if(shown) closeReveal(); else skip(); }}>
     <div className={styles.layout}>
       <canvas ref={canvas} aria-hidden="true" />
       <div className={styles.stage} ref={stage} />
@@ -107,7 +127,7 @@ export function SeedReveal({kind, chance, sound, setSound, onClose}: Props) {
         </div>}
       </div>
       <div className={styles.controls}>
-        <button type="button" data-first="" className={styles.primary} onClick={shown ? onClose : skip}>
+        <button type="button" data-first="" className={styles.primary} onClick={shown ? closeReveal : skip}>
           {shown ? "К саду" : "Пропустить"}
         </button>
         {shown && !reduced && <button type="button" className={styles.again}

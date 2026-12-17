@@ -1,0 +1,72 @@
+.frame.frame[data-garden-dialog] {
+  position: fixed;
+  inset: var(--garden-dialog-top) auto auto var(--garden-dialog-left);
+  box-sizing: border-box;
+  margin: 0;
+  width: var(--garden-dialog-width);
+  height: var(--garden-dialog-height);
+  max-width: none;
+  max-height: none;
+  border: 0;
+  border-radius: 0;
+  overscroll-behavior: contain;
+}
+.frame.frame[data-garden-dialog]::backdrop {
+  background: transparent;
+}
+
+.settings[data-garden-dialog] {
+  padding: clamp(.5rem, 3vw, 1.5rem);
+  background: rgb(14 31 23 / .68);
+  color: #244333;
+  overflow: hidden;
+}
+
+.settings[data-garden-dialog]::after {
+  content: none;
+}
+
+.settings[data-garden-dialog][open] {
+  display: flex;
+}
+
+.settings[data-garden-dialog] .settingsPanel {
+  width: min(100%, 36rem);
+  max-height: 100%;
+  margin: auto;
+  border: 3px solid #856441;
+  border-top-color: #c59555;
+  border-bottom-width: 6px;
+  border-radius: .65rem;
+  background: #fff3ce;
+  box-shadow: 0 7px 0 rgb(14 31 23 / .32);
+  overflow: auto;
+  overscroll-behavior: contain;
+  scroll-padding-block: 4.25rem .75rem;
+}
+
+.settings[data-garden-dialog] .settingsHeader {
+  background: #fff3ce;
+}
+
+.settings[data-garden-dialog] .settingsHeader h2 {
+  font-size: clamp(1.35rem, 4.9vw, 2rem);
+  line-height: 1.08;
+}
+
+.settings[data-garden-dialog] .settingsPanel :is(button, [aria-pressed]) {
+  border-radius: .45rem;
+  box-shadow: inset 0 0 0 1px rgb(42 57 35 / .22), 0 2px 0 rgb(54 37 18 / .15);
+  touch-action: manipulation;
+}
+
+.settings[data-garden-dialog] .settingsPanel :is(button, [aria-pressed]):is(:focus-visible, [data-gesture-focus], [data-air-hover]) {
+  outline: 3px solid #244333;
+  outline-offset: 2px;
+}
+
+@media (max-height: 500px) {
+  .settings[data-garden-dialog] .settingsPanel {
+    padding-block: .6rem;
+  }
+}

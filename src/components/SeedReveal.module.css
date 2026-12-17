@@ -122,3 +122,21 @@
     from { opacity: 0; transform: translateY(12px) scale(.94); }
   }
 }
+
+
+.scene[data-garden-dialog] .layout button {
+  border: 2px solid rgb(255 247 213 / .46);
+  border-bottom-width: 4px;
+  border-radius: .55rem;
+  touch-action: manipulation;
+}
+
+.scene[data-garden-dialog] .layout .primary {
+  border-color: var(--accent);
+  border-bottom-color: var(--ink);
+}
+
+.scene[data-garden-dialog] .layout button:is(:focus-visible, [data-gesture-focus], [data-air-hover]) {
+  outline: 3px solid #fff3ce;
+  outline-offset: 3px;
+}

@@ -9,11 +9,12 @@ import { useGestureInput } from "@/hooks/useGestureInput";
 import type { GestureMode } from "@/lib/gestures";
 import type { Landmark } from "@/services/movementAnalyzer";
 import { HandCursor } from "./HandCursor";
+import gardenDialog from "./GardenDialog.module.css";
 
 export interface HandsControl { cursor: boolean; screen: string; mirror: boolean }
 type Mode = GestureMode | "dwell";
 interface Ctx {
-  setCursorHost: (host: HTMLElement | null) => void;
+  mountCursorHost: (host: HTMLElement) => () => void;
   cam: ReturnType<typeof useCamera>;
   poseStatus: PoseStatus;
   detectionError?: string;
@@ -34,6 +35,34 @@ const options = [
 ] as const;
 export const privacy = "Видео остаётся на устройстве и не записывается. MediaPipe может отправлять Google технические метрики.";
 
+// Top-layer dialogs stay accessible while their visible layer follows the garden frame.
+export function pinDialogToGarden(dialog: HTMLDialogElement) {
+  const frame = dialog.closest("[data-garden-frame]") ?? document.querySelector("[data-garden-frame]");
+  if (!frame) return () => {};
+  const sync = () => {
+    const rect = frame.getBoundingClientRect();
+    const root = document.documentElement;
+    const left = Math.max(0, rect.left);
+    const top = Math.max(0, rect.top);
+    dialog.style.setProperty("--garden-dialog-left", left + "px");
+    dialog.style.setProperty("--garden-dialog-top", top + "px");
+    dialog.style.setProperty("--garden-dialog-width", Math.max(0, Math.min(root.clientWidth, rect.right) - left) + "px");
+    dialog.style.setProperty("--garden-dialog-height", Math.max(0, Math.min(root.clientHeight, rect.bottom) - top) + "px");
+  };
+  sync();
+  dialog.setAttribute("data-garden-dialog", "");
+  const observer = new ResizeObserver(sync);
+  observer.observe(frame);
+  window.addEventListener("resize", sync);
+  window.addEventListener("scroll", sync, { capture: true, passive: true });
+  return () => {
+    observer.disconnect();
+    window.removeEventListener("resize", sync);
+    window.removeEventListener("scroll", sync, true);
+    dialog.removeAttribute("data-garden-dialog");
+  };
+}
+
 export function HandsFreeProvider({ children }: { children: React.ReactNode }) {
   const cam = useCamera();
   const {stop, setVideo} = cam;
@@ -42,7 +71,13 @@ export function HandsFreeProvider({ children }: { children: React.ReactNode }) {
   const [mode, setMode] = useState<Mode | null>(null);
   const [choice, setChoice] = useState<Mode>("pinch");
   const [open, setOpen] = useState(false);
-  const [cursorHost, setCursorHost] = useState<HTMLElement | null>(null);
+  const [cursorHosts, setCursorHosts] = useState<{ node: HTMLElement }[]>([]);
+  const cursorHost = cursorHosts.at(-1)?.node;
+  const mountCursorHost = useCallback((node: HTMLElement) => {
+    const entry = { node };
+    setCursorHosts(hosts => [...hosts, entry]);
+    return () => setCursorHosts(hosts => hosts.filter(host => host !== entry));
+  }, []);
   const dialog = useRef<HTMLDialogElement>(null);
   const active = cam.status === "active";
   const menu = open || !control || control.cursor;
@@ -75,11 +110,18 @@ export function HandsFreeProvider({ children }: { children: React.ReactNode }) {
     if (!["/", "/session", "/progress"].includes(path)) stop();
   }, [path, active, mode, cam.status, stop]);
   useEffect(() => {
-    if (open) dialog.current?.showModal();
-    else dialog.current?.close();
+    const element = dialog.current;
+    if (!open || !element) return;
+    const unpin = pinDialogToGarden(element);
+    element.showModal();
+    return () => {
+      element.close();
+      unpin();
+    };
   }, [open]);
   const settings = () => { if (mode) setChoice(mode); setOpen(true); };
-  const cancel = () => { turnOff(); setOpen(false); };
+  const closeSettings = () => { dialog.current?.close(); setOpen(false); };
+  const cancel = () => { turnOff(); closeSettings(); };
   const status = detectionError ?? (
     poseStatus === "loading" ? "Загружаем распознавание…" :
     cam.status === "denied" ? "Браузер запретил доступ. Разрешите камеру в настройках сайта или используйте кнопки." :
@@ -88,12 +130,12 @@ export function HandsFreeProvider({ children }: { children: React.ReactNode }) {
   const cursor = <HandCursor enabled={active && poseStatus === "ready" && menu && mode === "dwell"}
     screen={screen} quiet={!control} landmarksRef={landmarksRef} aspectRef={aspectRef}/>;
   return (
-    <HandsFreeContext.Provider value={{cam,poseStatus,detectionError,retry,listen,setControl,release,turnOff,settings,mode,setCursorHost,hint: status || (gesture ? hint : "")}}>
+    <HandsFreeContext.Provider value={{cam,poseStatus,detectionError,retry,listen,setControl,release,turnOff,settings,mode,mountCursorHost,hint: status || (gesture ? hint : "")}}>
       {children}
       <dialog ref={dialog} aria-modal={open || undefined} aria-labelledby="hands-title" onCancel={e => {e.preventDefault(); cancel();}}
-        className="linen m-auto max-h-[92dvh] w-[min(94vw,40rem)] overflow-y-auto p-5 text-ink backdrop:bg-ink/50 sm:p-8">
-        {open && <>
-          <div className="sticky top-0 z-10 flex items-center bg-linen justify-between gap-2">
+        className={gardenDialog.frame + " " + gardenDialog.settings + " linen m-auto max-h-[92dvh] w-[min(94vw,40rem)] overflow-y-auto text-ink backdrop:bg-ink/50"}>
+        {open && <div className={gardenDialog.settingsPanel + " p-5 sm:p-8"}>
+          <div className={gardenDialog.settingsHeader + " sticky top-0 z-10 flex items-center bg-linen justify-between gap-2"}>
             <h2 id="hands-title" className="text-2xl font-bold sm:text-3xl">Управление рукой</h2>
             <button className="grid size-14 shrink-0 place-items-center rounded-2xl bg-aida" aria-label="Закрыть и выключить камеру" onClick={cancel}><ArrowLeft aria-hidden/></button>
           </div>
@@ -123,7 +165,7 @@ export function HandsFreeProvider({ children }: { children: React.ReactNode }) {
             </div>
             {detectionError
               ? <button className="btn btn-primary w-full" onClick={retry}>Повторить распознавание</button>
-              : <button className="btn btn-primary w-full" disabled={poseStatus!=="ready"} onClick={()=>setOpen(false)}>Готово</button>}
+              : <button className="btn btn-primary w-full" disabled={poseStatus!=="ready"} onClick={closeSettings}>Готово</button>}
           </> : <>
             <p className="mt-3 text-ink-soft">Камера останется включённой в саду. {privacy}</p>
             {status && <p role="status" className="mt-3 rounded-2xl bg-sun-soft p-3">{status}</p>}
@@ -132,7 +174,7 @@ export function HandsFreeProvider({ children }: { children: React.ReactNode }) {
           </>}
           <p className="mt-3 text-ink-soft">Кнопки, касания и клавиатура доступны всегда.</p>
           <button className="btn mt-2 w-full bg-aida px-3" onClick={cancel}><ArrowLeft aria-hidden/>Назад без камеры</button>
-        </>}
+        </div>}
         {open && cursor}
       </dialog>
       {!open && (cursorHost ? createPortal(cursor,cursorHost) : cursor)}
