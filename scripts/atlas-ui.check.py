@@ -18,7 +18,7 @@ def run(browser, viewport):
     errors = []
     page.on("pageerror", lambda error: errors.append(str(error)))
     try:
-        page.goto(BASE + "/")
+        page.goto(BASE + "/garden/")
         panel, collection = atlas(page)
         expect(collection.get_by_role("img", name="Неоткрытое растение")).to_have_count(4)
         expect(collection.locator("canvas")).to_have_count(2)
@@ -42,7 +42,7 @@ def run(browser, viewport):
         expect(collection.get_by_text("Садовая туманность", exact=True)).to_be_visible()
         expect(collection.get_by_role("img", name="Неоткрытое растение")).to_have_count(3)
         save = page.evaluate("localStorage.getItem('bloom.garden.v1')")
-        page.goto(BASE + "/?demo=1")
+        page.goto(BASE + "/garden/?demo=1")
         _, demo_atlas = atlas(page)
         expect(demo_atlas.get_by_role("img", name="Неоткрытое растение")).to_have_count(0)
         expect(demo_atlas.locator('[data-atlas-group="rare"] strong')).to_contain_text("11,25")

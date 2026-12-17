@@ -109,7 +109,7 @@ def test(browser):
         assert box
         set_state({"hand":"up","x":(box["x"]+box["width"]/2)/1366,"y":(box["y"]+box["height"]/2)/840})
     try:
-        page.goto(BASE+"/",wait_until="domcontentloaded",timeout=90000)
+        page.goto(BASE+"/garden/",wait_until="domcontentloaded",timeout=90000)
         btn("Семена").wait_for()
         for name in ["Щипок","Ладонь"]:
             open_mode(name)

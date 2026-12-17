@@ -1,9 +1,9 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
-import { RotateCcw, Volume2, VolumeX } from "lucide-react";
+import { useEffect, useId, useRef, useState, type MouseEvent } from "react";
+import { Sprout, Volume2, VolumeX } from "lucide-react";
 import { pinDialogToGarden, useHandsFree } from "@/components/HandsFree";
-import { FARM_CROPS, type FarmCropId } from "@/services/farm";
-import { drawSeedScene, scenes } from "@/lib/seed-scene";
+import { FARM_CROPS, FARM_PACK_COST, type FarmCropId } from "@/services/farm";
+import { drawSeedIdle, drawSeedScene, makeSeedIdlePlate, revealSettleSeconds, scenes, seedIdlePeriod } from "@/lib/seed-scene";
 import { makeTheatre, theatres } from "@/lib/seed-theatres";
 import { playSeedAudio } from "@/lib/seed-audio";
 import { useMedia } from "@/hooks/useMedia";
@@ -13,25 +13,32 @@ import gardenDialog from "./GardenDialog.module.css";
 interface Props {
   kind: FarmCropId;
   chance: number;
+  drawId: number;
+  canOpenNext: boolean;
+  onOpenNext: () => boolean;
   sound: boolean;
   setSound: (enabled: boolean) => void;
   onClose: () => void;
 }
 
-export function SeedReveal({kind, chance, sound, setSound, onClose}: Props) {
+const reducedQuery = "(prefers-reduced-motion: reduce)";
+
+export function SeedReveal({kind, chance, drawId, canOpenNext, onOpenNext, sound, setSound, onClose}: Props) {
   const ref = useRef<HTMLDialogElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const stage = useRef<HTMLDivElement>(null);
+  const primary = useRef<HTMLButtonElement>(null);
   const { mountCursorHost } = useHandsFree();
   const opener = useRef<HTMLElement | null>(null);
   const crop = FARM_CROPS[kind];
   const title = scenes[kind][2];
-  const [chapter,setChapter]=useState(0);
-  const reduced = useMedia("(prefers-reduced-motion: reduce)", false);
-  const [done, setDone] = useState(reduced);
-  const [run, setRun] = useState(0);
-  const start = useRef(0);
+  const reduced = useMedia(reducedQuery);
+  const nextInfo = useId();
+  const [visual, setVisual] = useState({id:drawId, phase:0});
+  const elapsedRef = useRef(0);
+  const renderNow = useRef<(() => void) | undefined>(undefined);
   const stopAudio = useRef<(() => void) | undefined>(undefined);
+  const purchaseLock = useRef<{id:number; at:number} | null>(null);
 
   useEffect(() => {
     const dialog = ref.current!;
@@ -54,56 +61,92 @@ export function SeedReveal({kind, chance, sound, setSound, onClose}: Props) {
 
   useEffect(() => {
     const surface = canvas.current!;
+    const box = stage.current!;
     const ctx = surface.getContext("2d");
-    if (!ctx) { requestAnimationFrame(()=>setDone(true)); return; }
-    start.current = performance.now();
-    const plate=makeTheatre(kind);
-    let frame = 0, last = -100, announced = false, lastChapter = -1;
-    let x = 0, y = 0, scale = 1;
-    const draw = (now:number) => {
-      const elapsed = reduced ? title+1 : (now-start.current)/1000;
-      const part = elapsed<scenes[kind][0] ? 0 : elapsed<scenes[kind][1] ? 1 : 2;
-      if(lastChapter!==part) {lastChapter=part;setChapter(part);}
-      if (now-last>=32 || reduced) {
-        last=now;
-        drawSeedScene(ctx,kind,Math.min(elapsed,title+1.1),x,y,scale,plate);
-        if (elapsed>=title && !announced) { announced=true; setDone(true); }
+    const motion = window.matchMedia(reducedQuery);
+    const settled = title+revealSettleSeconds;
+    elapsedRef.current = motion.matches ? settled : 0;
+    let frame = 0, x = 0, y = 0, scale = 1, lastPhase = -1;
+    let time: number | null = null, drawn = -Infinity;
+    let idle = 0;
+    let idlePlate: HTMLCanvasElement | undefined;
+    const theatre = ctx ? makeTheatre(kind) : null;
+    // A purchase does not remount the dialog. Focus remains inside it.
+    if(purchaseLock.current !== null && purchaseLock.current.id !== drawId) primary.current?.focus({preventScroll:true});
+
+    function draw(now:number) {
+      if (document.hidden) return;
+      const delta = time === null ? 0 : Math.max(0,now-time)/1000;
+      time=now;
+      if(motion.matches || !ctx) elapsedRef.current=settled;
+      else if(elapsedRef.current<settled) elapsedRef.current=Math.min(settled,elapsedRef.current+delta);
+      else idle=(idle+delta)%seedIdlePeriod;
+
+      const elapsed=elapsedRef.current;
+      const phase=elapsed>=title ? 3 : elapsed<scenes[kind][0] ? 0 : elapsed<scenes[kind][1] ? 1 : 2;
+      if(phase!==lastPhase){lastPhase=phase;setVisual({id:drawId,phase});}
+      const isIdle=elapsed>=settled;
+      const budget=1000/(isIdle?24:32);
+      if(ctx && theatre && scale>0 && (motion.matches || now-drawn>=budget)) {
+        drawn=Number.isFinite(drawn) ? now-(now-drawn)%budget : now;
+        if (isIdle) {
+          idlePlate ??= makeSeedIdlePlate(ctx,kind,x,y,scale,theatre);
+          drawSeedIdle(ctx,kind,motion.matches?0:idle,x,y,scale,idlePlate);
+        } else {
+          drawSeedScene(ctx,kind,elapsed,x,y,scale,theatre);
+        }
       }
-      if (!reduced && !document.hidden && elapsed<title+1.12) frame=requestAnimationFrame(draw);
-    };
-    const resize = () => {
-      const ratio=Math.min(1.5,window.devicePixelRatio);
-      const box=stage.current!;
-      surface.width=Math.round(surface.clientWidth*ratio);
-      surface.height=Math.round(surface.clientHeight*ratio);
-      scale=Math.min(surface.width/530,box.clientHeight*ratio/490);
-      x=surface.width/2;
-      y=(box.offsetTop+box.clientHeight/2)*ratio;
+      if(ctx && !motion.matches) frame=requestAnimationFrame(draw);
+    }
+    const resume=()=>{
       cancelAnimationFrame(frame);
-      last=-100;
-      draw(performance.now());
+      time=null; drawn=-Infinity;
+      if(!document.hidden) draw(performance.now());
     };
-    const observer = new ResizeObserver(resize);
-    observer.observe(stage.current!);
+    const resize=()=>{
+      const w=surface.clientWidth, h=surface.clientHeight;
+      if(!w || !h) return;
+      const ratio=Math.min(1.4,window.devicePixelRatio,Math.sqrt(1550000/(w*h)));
+      // ResizeObserver can notify for font layout even when backbuffer size stays the same.
+      const width=Math.max(1,Math.round(w*ratio)), height=Math.max(1,Math.round(h*ratio));
+      if(surface.width!==width || surface.height!==height){surface.width=width;surface.height=height;}
+      scale=Math.min(surface.width/530,box.clientHeight*ratio/490);
+      x=surface.width/2; y=(box.offsetTop+box.clientHeight/2)*ratio;
+      idlePlate=undefined; resume();
+    };
+    const observer=new ResizeObserver(resize);
+    observer.observe(box);
+    renderNow.current=resume;
     resize();
-    const visibility=()=>{cancelAnimationFrame(frame);if(!document.hidden){last=-100;draw(performance.now());}};
-    document.addEventListener("visibilitychange",visibility);
-    return () => { cancelAnimationFrame(frame); observer.disconnect(); document.removeEventListener("visibilitychange",visibility); };
-  }, [kind, title, run, reduced]);
+    motion.addEventListener("change",resume);
+    document.addEventListener("visibilitychange",resume);
+    return ()=>{
+      cancelAnimationFrame(frame);
+      renderNow.current=undefined;
+      observer.disconnect();
+      motion.removeEventListener("change",resume);
+      document.removeEventListener("visibilitychange",resume);
+    };
+  },[drawId,kind,title]);
 
   useEffect(() => {
-    if (!sound || reduced) return;
-    stopAudio.current = playSeedAudio(kind, Math.max(0,(performance.now()-start.current)/1000));
-    const silence = () => stopAudio.current?.();
-    const pause = () => { if(document.hidden) silence(); };
+    if (!sound || reduced || document.hidden) return;
+    const stop=playSeedAudio(kind,elapsedRef.current);
+    stopAudio.current=stop;
+    const pause=()=>{if(document.hidden) stop();};
     document.addEventListener("visibilitychange",pause);
-    return () => { silence(); document.removeEventListener("visibilitychange",pause); };
-  }, [sound, kind, run, reduced]);
+    return ()=>{
+      stop();
+      stopAudio.current=undefined;
+      document.removeEventListener("visibilitychange",pause);
+    };
+  },[sound,kind,drawId,reduced]);
 
   function skip() {
     stopAudio.current?.();
-    start.current=performance.now()-(title+.5)*1000;
-    setDone(true);
+    elapsedRef.current=title+revealSettleSeconds;
+    setVisual({id:drawId,phase:3});
+    renderNow.current?.();
   }
 
   function closeReveal() {
@@ -118,33 +161,52 @@ export function SeedReveal({kind, chance, sound, setSound, onClose}: Props) {
     onClose();
   }
 
-  const shown=done || reduced;
+  const phase=visual.id===drawId ? visual.phase : 0;
+  const shown=phase===3 || reduced;
+  function buyNext(event:MouseEvent<HTMLButtonElement>) {
+    const prev=purchaseLock.current, now=performance.now();
+    if(!shown || !canOpenNext || event.detail>1 || prev?.id===drawId || (prev && now-prev.at<240)) return;
+    // Only a newly purchased result can advance this token, even if its seed
+    // is the same cultivar. A repeated DOM or gesture event is not a purchase.
+    purchaseLock.current={id:drawId,at:now};
+    if(!onOpenNext()) purchaseLock.current=prev;
+  }
   const wide=crop.rarity==="Мифическое" || crop.rarity==="Редкое";
   return <dialog ref={ref} aria-modal="true" aria-label={shown ? crop.name : "Открытие пакета"}
     className={styles.scene + " " + gardenDialog.frame} data-wide={wide} data-kind={kind}
+    onKeyDown={event => {
+      if(event.key!=="Escape") return;
+      // Chromium may close every native dialog in a CloseWatcher group on a
+      // single Escape. Handle keyboard cancel in the top dialog only.
+      event.preventDefault();
+      event.stopPropagation();
+      if(!event.repeat) { if(shown) closeReveal(); else skip(); }
+    }}
     onCancel={event => { event.preventDefault(); if(shown) closeReveal(); else skip(); }}>
     <div className={styles.layout}>
       <canvas ref={canvas} aria-hidden="true" />
       <div data-cinematic-chapter="" className={styles.chapter} aria-hidden="true">
         <span>{theatres[kind][0]}</span>
-        <small>{shown ? "Гербарий Bloom" : ["Запечатанное семя","Пробуждение","Цветение"][chapter]}</small>
+        <small>{shown ? "Гербарий Bloom" : ["Запечатанное семя","Пробуждение","Цветение"][phase]}</small>
       </div>
       <div className={styles.stage} ref={stage} />
       <div className={styles.result} aria-live="polite" aria-atomic="true">
-        {shown && <div className={styles.title}>
+        {shown && <div key={drawId} className={styles.title}>
           <p className={styles.rarity}>{crop.rarity} семя</p>
           <h2>{crop.name}</h2>
           <p className={styles.price}>Шанс этого семени в пакете: {chance.toLocaleString("ru-RU")}%</p>
+          <p id={nextInfo} className={styles.nextInfo}>{canOpenNext
+            ? `Следующий пакет: ${FARM_PACK_COST} капель.`
+            : `Не хватает капель на следующий пакет. Нужно ${FARM_PACK_COST}.`}</p>
         </div>}
       </div>
       <div className={styles.controls}>
-        <button type="button" data-first="" className={styles.primary} onClick={shown ? closeReveal : skip}>
+        <button ref={primary} type="button" data-first="" className={styles.primary} onClick={shown ? closeReveal : skip}>
           {shown ? "К саду" : "Пропустить"}
         </button>
-        {shown && !reduced && <button type="button" className={styles.again}
-          onClick={() => { setDone(false); setRun(i=>i+1); ref.current?.querySelector("button")?.focus(); }}>
-          <RotateCcw size={20} aria-hidden />Повторить
-        </button>}
+        {shown && <button type="button" className={styles.again} aria-describedby={nextInfo} disabled={!canOpenNext}
+          onKeyDown={event=>{if(event.repeat && (event.key==="Enter" || event.key===" ")) event.preventDefault();}}
+          onClick={buyNext}><Sprout size={20} aria-hidden />Открыть ещё</button>}
       </div>
       {!reduced && <button type="button" className={styles.sound} aria-label="Звук анимации"
         aria-pressed={sound} onClick={() => setSound(!sound)}>

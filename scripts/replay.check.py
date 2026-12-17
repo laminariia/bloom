@@ -42,7 +42,7 @@ def run(browser, test):
         p.evaluate("x => show(x)",name)
         if ms: p.wait_for_timeout(ms)
     try:
-        p.goto(BASE + ("/session/" if test in ("pose","retry","fallback") else "/"))
+        p.goto(BASE + ("/session/" if test in ("pose","retry","fallback") else "/garden/"))
         p.evaluate("prepare()")
         if test in ("pose", "retry", "fallback"):
             if test == "retry":

@@ -105,7 +105,7 @@ export function HandsFreeProvider({ children }: { children: React.ReactNode }) {
   // Возврат браузером, включая уход во время запроса камеры.
   useEffect(() => {
     if (path !== "/session" && !mode && (active || cam.status === "requesting")) stop();
-    if (!["/", "/session", "/progress"].includes(path)) stop();
+    if (!["/", "/garden", "/session", "/progress"].includes(path)) stop();
   }, [path, active, mode, cam.status, stop]);
   useEffect(() => {
     const element = dialog.current;
@@ -183,7 +183,7 @@ export function HandsFreeProvider({ children }: { children: React.ReactNode }) {
               ? <button className="btn btn-primary w-full" onClick={retry}>Повторить распознавание</button>
               : <button className="btn btn-primary w-full" disabled={poseStatus!=="ready"} onClick={closeSettings}>Готово</button>}
           </> : <>
-            <p className="mt-3 text-ink-soft">Камера останется включённой в саду. {privacy}</p>
+            <p className="mt-3 text-ink-soft">Камера останется включённой для навигации, пока вы её не выключите. {privacy}</p>
             {status && <p role="status" className="mt-3 rounded-2xl bg-sun-soft p-3">{status}</p>}
             <button className="btn btn-primary mt-4 w-full" disabled={cam.status==="requesting"}
               onClick={() => { setMode(choice); void cam.start(); }}>Включить и попробовать</button>

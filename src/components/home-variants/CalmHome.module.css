@@ -1,0 +1,170 @@
+.home {
+  width: min(100%, 69rem);
+  box-sizing: border-box;
+  margin-inline: auto;
+  padding: clamp(1rem, 4vw, 2.25rem) clamp(.875rem, 4vw, 2rem) 2.5rem;
+  color: var(--color-ink, #1d3a2a);
+}
+.hero {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
+  align-items: stretch;
+  gap: clamp(1.5rem, 4.5vw, 3.5rem);
+  padding: clamp(1.4rem, 4vw, 3.25rem);
+  border-radius: var(--radius-panel, 1.5rem);
+  background: var(--color-linen, #f7faf4);
+}
+.hero::before {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  inset: 8px;
+  border: 2px dashed rgb(70 96 79 / .24);
+  border-radius: var(--radius-button, 1.25rem);
+  pointer-events: none;
+}
+.intro { min-width: 0; }
+.intro h1 {
+  margin: 0;
+  max-width: 13ch;
+  color: var(--color-ink, #1d3a2a);
+  font-size: clamp(2.25rem, 5vw, 4.25rem);
+  font-weight: 730;
+  line-height: 1.04;
+  letter-spacing: -.035em;
+  text-wrap: balance;
+}
+.lead {
+  margin: 1.1rem 0 1.7rem;
+  max-width: 36ch;
+  color: var(--color-ink-soft, #46604f);
+  font-size: clamp(1.125rem, 2.3vw, 1.25rem);
+  line-height: 1.47;
+}
+.actions {
+  display: grid;
+  gap: 1rem;
+  max-width: 27rem;
+}
+.actions a {
+  width: 100%;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: .55rem;
+  padding: .7rem .9rem;
+  font-size: 1.125rem;
+  font-weight: 680;
+  text-align: center;
+  line-height: 1.25;
+}
+.actions a:focus-visible, .actions a[data-gesture-focus] {
+  position: relative;
+  z-index: 2;
+  outline: 4px solid var(--color-rose, #b83a5e);
+  outline-offset: 4px;
+}
+.actions a svg { flex: 0 0 auto; }
+.actions p {
+  margin: .38rem .25rem 0;
+  color: var(--color-ink-soft, #46604f);
+  font-size: 1.125rem;
+  line-height: 1.35;
+}
+.actions .start {
+  min-height: 4rem;
+  background: #23542a;
+  color: #fff;
+}
+.actions .start:hover { background: #1b4724; }
+.actions .demo {
+  min-height: 3.5rem;
+  background: var(--color-aida, #e6efe2);
+  color: #1d3a2a;
+}
+.actions .demo:hover { background: var(--color-leaf-soft, #d6e8cc); }
+.scene {
+  position: relative;
+  overflow: hidden;
+  min-height: 17rem;
+  border-radius: 6.2rem 6.2rem .85rem .85rem;
+  background: #dbe8dc;
+}
+.hills {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.plant {
+  position: absolute;
+  width: min(90%, 17rem);
+  aspect-ratio: 1;
+  bottom: 6%;
+  left: 50%;
+  transform: translateX(-50%);
+}
+.next { margin-top: clamp(1.45rem, 4vw, 2.3rem); }
+.next h2 {
+  margin: 0 0 .85rem;
+  font-size: clamp(1.5rem, 3.2vw, 1.875rem);
+  font-weight: 700;
+  line-height: 1.2;
+}
+.steps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: clamp(1.2rem, 4vw, 2.3rem);
+  margin: 0;
+  padding: 1rem 0 0;
+  border-top: 2px dashed var(--color-aida-hole, #c5d6c3);
+  list-style: none;
+}
+.steps li {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: .65rem;
+}
+.steps strong {
+  display: block;
+  font-size: 1.25rem;
+  line-height: 1.28;
+  font-weight: 690;
+}
+.steps p {
+  margin: .24rem 0 0;
+  color: var(--color-ink-soft, #46604f);
+  font-size: 1.125rem;
+  line-height: 1.38;
+}
+.number {
+  display: grid;
+  width: 2rem;
+  height: 2rem;
+  place-items: center;
+  border-radius: .75rem;
+  background: var(--color-aida, #e6efe2);
+  color: var(--color-ink, #1d3a2a);
+  font-size: 1.125rem;
+  font-weight: 720;
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 46rem) {
+  .hero { grid-template-columns: minmax(0, 1fr); gap: 1.3rem; }
+  .intro h1 { max-width: 18ch; }
+  .lead { margin-block: .85rem 1.22rem; }
+  .actions { max-width: none; }
+  .scene { min-height: 8.4rem; border-radius: 2.65rem 2.65rem .7rem .7rem; }
+  .hills { height: auto; min-height: 100%; top: auto; bottom: 0; }
+  .plant { width: min(47%, 10rem); bottom: 6%; }
+  .steps { grid-template-columns: minmax(0, 1fr); gap: .95rem; }
+}
+@media (max-width: 22rem) {
+  .home { padding-inline: .6rem; }
+  .hero { padding-inline: 1.1rem; }
+  .actions a { padding-inline: .6rem; }
+}

@@ -311,10 +311,10 @@ export default function SessionPage() {
         {disconnected ? (
           <section className="linen mx-auto mt-4 max-w-xl p-6">
             <h2 className="text-3xl font-bold">Камера выключена</h2>
-            <p className="mt-3">Подсчёт остановлен. Можно вернуться в сад или снова включить камеру.</p>
+            <p className="mt-3">Подсчёт остановлен. Можно вернуться на главную или снова включить камеру.</p>
             <CameraStatusText status={cam.status}/>
             <button className="btn btn-primary mt-5 w-full" disabled={cam.status==="requesting"} onClick={cam.start}>Включить камеру</button>
-            <button className="btn btn-quiet mt-2 w-full" onClick={finish}>Назад в сад</button>
+            <button className="btn btn-quiet mt-2 w-full" onClick={finish}>На главную</button>
           </section>
         ) : <AnimatePresence mode="wait">
           <motion.div
@@ -343,7 +343,7 @@ export default function SessionPage() {
                     </button>
                   ))}
                 </div>
-                <button className="mt-4 min-h-14 justify-self-start font-semibold text-leaf-deep underline" onClick={finish}>Назад в сад</button>
+                <button className="mt-4 min-h-14 justify-self-start font-semibold text-leaf-deep underline" onClick={finish}>На главную</button>
                 <p className="mt-3 flex items-start gap-3 text-lg text-ink-soft">
                   <ShieldCheck className="mt-0.5 size-6 shrink-0 text-leaf" aria-hidden />
                   Двигайтесь медленно и только без боли. Остановиться можно в любой момент.

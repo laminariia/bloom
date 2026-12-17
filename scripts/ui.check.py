@@ -9,6 +9,7 @@ from playwright.sync_api import sync_playwright, expect
 
 BASE = os.getenv("BLOOM_URL", "http://127.0.0.1:3178/bloom").rstrip("/")
 ORIGIN = "http://" + urlsplit(BASE).netloc
+GARDEN = BASE + "/garden/"
 assert BASE.startswith(("http://127.0.0.1:", "http://localhost:"))
 # Windows may otherwise encode printed Russian page diagnostics as CP949.
 sys.stdout.reconfigure(encoding="utf-8", errors="backslashreplace")
@@ -140,7 +141,7 @@ def run(browser, phone=False):
     def saved_garden():
         return page.evaluate("localStorage.getItem('bloom.garden.v1')")
     try:
-        visit("/")
+        visit("/garden/")
         plot(3).wait_for()
         expect(plot(2)).to_have_accessible_name("Грядка 2. Звёздный плод, можно собрать")
         expect(page.get_by_role("button",name=re.compile(r"Морковь",re.I))).to_have_count(0)
@@ -162,12 +163,12 @@ def run(browser, phone=False):
                 return farm?.drops === 0 && farm?.plots[0] === null && farm?.plots[2]?.kind === 'strawberry';
             }""")
             saved = saved_garden()
-            visit("/")
+            visit("/garden/")
             expect(plot(3)).to_have_accessible_name(re.compile(r"Клубника", re.I))
             assert saved == saved_garden()
             print("Garden harvest, seed pack, planting and reload OK")
 
-            visit("/?demo=1")
+            visit("/garden/?demo=1")
             expect(plot(4)).to_have_accessible_name("Грядка 4. Ледяная роза, можно собрать")
             check_world(page)
             show_panel(page,"Панель защиты")
@@ -238,7 +239,7 @@ def run(browser, phone=False):
             assert saved == saved_garden()
             show_panel(page,"Меню")
             click(page.get_by_role("link",name="Выйти из демо"))
-            page.wait_for_url(BASE+"/")
+            page.wait_for_url(GARDEN)
             expect(page.get_by_role("heading",name="Панель защиты")).to_have_count(0)
             assert saved == saved_garden()
             print("Demo effects, beds, growth skip, market refresh and storage isolation OK")
@@ -259,7 +260,7 @@ def run(browser, phone=False):
         press("Правая рука")
         page.get_by_text("Какую разминку сделаем?").wait_for()
         press("Назад к выбору руки")
-        press("Назад в сад")
+        press("На главную")
         page.wait_for_url(BASE+"/")
         print("Garden, gestures, denied, manual fallback, back OK",phone)
         before_test = saved_garden()
@@ -313,6 +314,7 @@ def run(browser, phone=False):
         page.wait_for_url(BASE+"/")
         assert page.evaluate("requests") == 0
         assert saved_garden() == before_test
+        visit("/garden/")
         show_panel(page,"Меню")
         click(page.get_by_role("link",name="Прогресс",exact=True))
         page.get_by_text("История занятий").wait_for()
@@ -371,6 +373,9 @@ def run(browser, phone=False):
         press("Завершить занятие")
         page.wait_for_url(BASE+"/")
         assert page.evaluate("trackStates()") == ['ended','ended']
+        # Stay in the same document to preserve the fake-media track log.
+        click(page.get_by_role("main").get_by_role("link",name="Мой сад",exact=True))
+        page.wait_for_url(GARDEN)
         press("Жесты")
         press("Включить и попробовать")
         expect(button("Готово")).to_be_enabled(timeout=30000)
@@ -402,7 +407,7 @@ def check_game_input(browser):
     page.add_init_script("""Object.defineProperty(navigator.mediaDevices,'getUserMedia',{value:
         ()=>new Promise((_,reject)=>{window.denyQA=()=>reject(new DOMException('test','NotAllowedError'));})});""")
     try:
-        page.goto(BASE+"/")
+        page.goto(GARDEN)
         bed=page.get_by_role("button",name=re.compile(r"^Грядка 1\b"))
         bed.press("Enter")
         layer=page.get_by_role("dialog")
@@ -435,10 +440,11 @@ def check_game_input(browser):
 
 def check_seed_reveal(browser):
     page = browser.new_page(viewport={"width":375,"height":812},reduced_motion="no-preference")
+    page.add_init_script("Math.random=()=>0.2;")  # Second (regular) pack is not the forced demo mythic.
     errors = []
     page.on("pageerror",lambda error: errors.append(str(error)))
     try:
-        page.goto(BASE+"/?demo=1")
+        page.goto(GARDEN+"?demo=1")
         show_panel(page,"Панель защиты")
         page.locator("#demo-seed").select_option("orbit")
         page.get_by_role("button",name="Показать выпадение").click()
@@ -448,24 +454,26 @@ def check_seed_reveal(browser):
         dialog.get_by_role("button",name="Пропустить").click()
         expect(dialog.get_by_role("heading",name="Садовая туманность")).to_be_visible()
         expect(dialog.get_by_role("button",name="Звук анимации")).to_have_attribute("aria-pressed","false")
-        dialog.get_by_role("button",name="Повторить").click()
+        expect(dialog.get_by_role("button",name="Повторить")).to_have_count(0)
+        dialog.get_by_role("button",name="Открыть ещё",exact=False).click()
         expect(dialog.get_by_role("button",name="Пропустить")).to_be_visible()
-        expect(dialog.get_by_role("heading",name="Садовая туманность")).to_be_visible(timeout=10000)
+        dialog.get_by_role("button",name="Пропустить").click()
+        expect(dialog.get_by_role("heading")).to_be_visible()
         assert dialog.evaluate("el=>el.scrollWidth<=el.clientWidth && el.scrollHeight<=el.clientHeight")
         dialog.get_by_role("button",name="К саду").click()
         show_panel(page,"Семена")
         expect(page.get_by_text("Садовая туманность ×1",exact=True)).to_be_visible()
         assert page.evaluate("localStorage.getItem('bloom.garden.v1')") is None
-        page.goto(BASE+"/")
+        page.goto(GARDEN)
         show_panel(page,"Семена")
         page.get_by_role("button",name=re.compile("^Открыть пакет")).click()
         saved=page.evaluate("localStorage.getItem('bloom.garden.v1')")
-        dialog.get_by_role("button",name="Повторить").click(timeout=10000)
         page.keyboard.press("Escape")
+        expect(dialog.get_by_role("button",name="Открыть ещё",exact=False)).to_be_disabled()
         dialog.get_by_role("button",name="К саду").click()
         assert saved and page.evaluate("localStorage.getItem('bloom.garden.v1')")==saved
         assert not errors,errors
-        print("Cinematic reveal, skip, replay, mobile layout and single reward OK")
+        print("Cinematic reveal, skip, open another, mobile layout and single reward OK")
     finally:
         page.close()
 

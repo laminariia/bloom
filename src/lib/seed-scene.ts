@@ -217,7 +217,10 @@ function spores(ctx:Ctx,t:number) {
   ctx.restore();
 }
 
-export function drawSeedScene(ctx:Ctx,kind:FarmCropId,t:number,x:number,y:number,scale:number,plate:HTMLCanvasElement) {
+export const revealSettleSeconds = 1.1;
+export const seedIdlePeriod = 12;
+
+export function drawSeedScene(ctx:Ctx,kind:FarmCropId,t:number,x:number,y:number,scale:number,plate:HTMLCanvasElement,drawMainPlant=true) {
   const [split,appear,title,sky,,light]=scenes[kind];
   const cosmic=kind==="orbit", sun=kind==="sunflower";
   const {width,height}=ctx.canvas;
@@ -277,7 +280,7 @@ export function drawSeedScene(ctx:Ctx,kind:FarmCropId,t:number,x:number,y:number
     drawPlant(ctx,"packet",2,t,true,open);
     ctx.restore();
   }
-  if(t>=appear && (!cosmic || t>4.21)) {
+  if(drawMainPlant && t>=appear && (!cosmic || t>4.21)) {
     const show=cosmic ? ease(progress(t,4.21,5.12)) : reveal;
     const zoom=cosmic ? 1.94-.94*show : show*(1+.11*sin(PI*show));
     ctx.globalAlpha=show;
@@ -292,4 +295,45 @@ export function drawSeedScene(ctx:Ctx,kind:FarmCropId,t:number,x:number,y:number
     shade.addColorStop(0,sky+"00"); shade.addColorStop(.38,sky+"ca"); shade.addColorStop(1,sky+"fa");
     ctx.save(); ctx.globalAlpha=settling; ctx.fillStyle=shade; ctx.fillRect(0,0,width,height); ctx.restore();
   }
+}
+
+// Cache the settled set (including its backlight and gradients) once per size.
+// Only the plant and a handful of drifting lights are redrawn during idle.
+export function makeSeedIdlePlate(ctx:Ctx,kind:FarmCropId,x:number,y:number,scale:number,theatre:HTMLCanvasElement) {
+  const plate=document.createElement("canvas");
+  plate.width=ctx.canvas.width;
+  plate.height=ctx.canvas.height;
+  const backdrop=plate.getContext("2d");
+  if(backdrop) drawSeedScene(backdrop,kind,scenes[kind][2]+revealSettleSeconds,x,y,scale,theatre,false);
+  return plate;
+}
+
+export function drawSeedIdle(ctx:Ctx,kind:FarmCropId,idle:number,x:number,y:number,scale:number,plate:HTMLCanvasElement) {
+  const phase=(idle%seedIdlePeriod)*circle/seedIdlePeriod;
+  const rest=scenes[kind][2]+revealSettleSeconds;
+  const plantTime=rest+.68*sin(phase)+.17*sin(2*phase);
+  const glow=sin(phase*.5)**2;
+  const [, , , , , accent]=scenes[kind];
+  ctx.drawImage(plate,0,0);
+  ctx.save();
+  ctx.translate(x,y); ctx.scale(scale,scale);
+  // Every light follows a closed ellipse. Identical first/last positions and
+  // opacity keep the loop seam invisible; no packet, burst or sound replay.
+  if(glow>0) {
+    for(let j=0;j<24;j++) {
+      const a=j*2.399963+phase*(j%2===0?1:-1);
+      const rx=119+j%8*23, ry=46+j%6*19;
+      const u=rx*cos(a), v=ry*sin(a)-19;
+      ctx.fillStyle=j%4?accent:"#ffffff";
+      ctx.globalAlpha=glow*(.28+.19*sin(a*2))*(j%3===0?1:.68);
+      if(j%5===0) glint(ctx,u,v,3+j%4);
+      else ctx.fillRect(u-1,v-1,2+j%3,2+j%3);
+    }
+  }
+  ctx.globalAlpha=1;
+  ctx.translate(0,5*sin(plantTime*1.6));
+  ctx.scale(14,14);
+  ctx.translate(0,kind==="orbit"?15.9:12.8);
+  drawPlant(ctx,kind,2,plantTime,true);
+  ctx.restore();
 }

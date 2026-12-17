@@ -5,13 +5,15 @@ const prefix = process.env.PAGES_BASE_PATH;
 if (prefix !== undefined) {
   // On Windows the exporter writes a subdirectory, while Link prefetch
   // requests the flattened segment. Retain both for plain static hosts.
-  for (const route of ["session", "progress"]) {
+  for (const route of ["session", "progress", "garden"]) {
     const stem = "out/" + route + "/__next." + route;
     const flat = stem + ".__PAGE__.txt";
     if (!(await readFile(flat).catch(() => null))) await copyFile(stem + "/__PAGE__.txt", flat);
   }
-  const html = await readFile("out/session/index.html", "utf8");
-  assert(html.includes('src="' + prefix + '/_next/'), "Wrong base path in session");
+  for (const route of ["", "session/", "progress/", "garden/"]) {
+    const html = await readFile("out/" + route + "index.html", "utf8");
+    assert(html.includes('src="' + prefix + '/_next/'), "Wrong base path in " + (route || "home"));
+  }
   for (const path of [
     "vision.worker.js", "mediapipe/vision_bundle.js",
     "mediapipe/pose_landmarker_lite.task", "mediapipe/hand_landmarker.task",

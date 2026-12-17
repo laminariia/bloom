@@ -12,6 +12,7 @@
     "lint": "eslint",
     "postinstall": "node scripts/copy-mediapipe.mjs",
     "models": "node scripts/models.mjs",
+    "check:home": "node --no-warnings scripts/home-activity.check.ts",
     "check:camera": "node --no-warnings scripts/camera.check.ts",
     "check:gestures": "node --no-warnings scripts/gestures.check.ts && node --no-warnings scripts/gesture-replay.check.ts && node --no-warnings scripts/dwell-replay.check.ts",
     "check:garden": "node --no-warnings scripts/farm.check.ts && node --no-warnings scripts/market.check.ts && node --no-warnings scripts/atlas.check.ts",

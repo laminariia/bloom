@@ -23,7 +23,7 @@ def suite(p):
     ctx.add_init_script("Object.defineProperty(navigator.mediaDevices,'getUserMedia',{value:async()=>{throw new DOMException('test','NotAllowedError')}})")
     pg=ctx.new_page(); errors=[]; pg.on("pageerror",lambda e:errors.append(str(e)))
     def saved(): return pg.evaluate("k=>JSON.parse(localStorage.getItem(k))",KEY)
-    pg.goto(BASE+"/"); pg.evaluate("([k,s])=>localStorage.setItem(k,JSON.stringify(s))",[KEY,SEED]); pg.reload()
+    pg.goto(BASE+"/garden/"); pg.evaluate("([k,s])=>localStorage.setItem(k,JSON.stringify(s))",[KEY,SEED]); pg.reload()
     pg.get_by_role("button",name="Грядка 1.",exact=False).click()
     pg.get_by_role("button",name="Собрать и продать",exact=False).click()
     assert saved().get("journal")==JOURNAL, "An ordinary garden write discarded the main-version journal"

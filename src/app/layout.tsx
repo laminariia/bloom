@@ -5,8 +5,8 @@ import "./globals.css";
 
 
 export const metadata: Metadata = {
-  title: "Bloom — мой сад",
-  description: "Домашние упражнения для руки в форме игры: каждое движение выращивает ваш сад.",
+  title: "Bloom — занятия для руки",
+  description: "Занятия для руки, история практики и игровой сад Bloom.",
 };
 
 export const viewport: Viewport = {

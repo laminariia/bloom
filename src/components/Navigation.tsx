@@ -3,13 +3,14 @@ import { CameraTools, useHandsFree } from "./HandsFree";
 import Link from "next/link";
 import Image from "next/image";
 import { usePathname } from "next/navigation";
-import { Flower2, ChartColumn, CircleCheck } from "lucide-react";
+import { Flower2, ChartColumn, CircleCheck, House } from "lucide-react";
 import { useGarden, useHydrated, useStorageError } from "@/hooks/useGarden";
 import { Stitches } from "./Stitches";
 import { DROP } from "@/lib/patterns";
 
 const ITEMS = [
-  { href: "/", label: "Мой сад", Icon: Flower2 },
+  { href: "/", label: "Сегодня", Icon: House },
+  { href: "/garden", label: "Мой сад", Icon: Flower2 },
   { href: "/progress", label: "Прогресс", Icon: ChartColumn },
 ];
 
