@@ -55,6 +55,8 @@ export function CameraView({ setVideo, landmarksRef, arm, tracking, error, hint,
       const lms = plain || trackingRef.current === "idle" ? null : landmarksRef.current;
       // Тестовая поза задана в квадратном кадре; реальная — в кадре видео.
       const vw = synthetic ? 1 : v?.videoWidth ?? 0, vh = synthetic ? 1 : v?.videoHeight ?? 0;
+      // A regained pose starts at the new anchor; never slide from old screen pixels.
+      if (!lms || !vw || trackingRef.current !== "ok" || !overlay?.current) anim.current.tgt = undefined;
       if (!lms || !vw) return;
       // Показываем весь кадр, включая края широкоугольной камеры.
       const s = synthetic ? Math.max(cw / vw, ch / vh) : Math.min(cw / vw, ch / vh);

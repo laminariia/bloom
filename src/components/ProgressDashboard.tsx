@@ -3,7 +3,7 @@ import { useState } from "react";
 import Link from "next/link";
 import type { GardenState } from "@/types";
 import { SCENARIOS, exerciseById, taskTitle } from "@/config/exercises";
-import { resetAll } from "@/services/storage";
+import { resetGarden } from "@/services/storage";
 import { armName } from "@/lib/hints";
 import { useMedia } from "@/hooks/useMedia";
 
@@ -107,10 +107,11 @@ function tasksText(tasks: string[]) {
 }
 
 function ActivityChart({ garden }: { garden: GardenState }) {
-  const [hover, setHover] = useState<number | null>(null);
+  const [selectedDay, setSelectedDay] = useState<string | null>(null);
   // Телефон: неделя в узком viewBox, чтобы подписи оставались не мельче 14px.
   const wide = useMedia("(min-width: 640px)");
   const data = lastDays(garden, wide ? 14 : 7);
+  const hover = data.findIndex(d => dayKey(d.date) === selectedDay);
   const max = Math.max(4, ...data.map((d) => d.value));
   const W = wide ? 700 : 320, H = wide ? 220 : 200, top = 16, bottom = 46, left = 28;
   const fs = wide ? 14 : 16;
@@ -137,12 +138,12 @@ function ActivityChart({ garden }: { garden: GardenState }) {
           const x0 = cx - bw / 2, base = top + plotH;
           return (
             <g
-              key={i}
+              key={dayKey(d.date)}
               tabIndex={0}
-              onMouseEnter={() => setHover(i)}
-              onMouseLeave={() => setHover(null)}
-              onFocus={() => setHover(i)}
-              onBlur={() => setHover(null)}
+              onMouseEnter={() => setSelectedDay(dayKey(d.date))}
+              onMouseLeave={() => setSelectedDay(null)}
+              onFocus={() => setSelectedDay(dayKey(d.date))}
+              onBlur={() => setSelectedDay(null)}
               className="outline-none"
             >
               <rect x={cx - slot / 2} y={top} width={slot} height={plotH + bottom} fill={hover === i ? "#e6efe2" : "transparent"} rx={6} />
@@ -165,7 +166,7 @@ function ActivityChart({ garden }: { garden: GardenState }) {
       {data.every((d) => d.value === 0) && (
         <p className="mt-3 text-lg text-ink-soft">Здесь появятся задания, выполненные с камерой.</p>
       )}
-      {hover !== null && (
+      {hover >= 0 && (
         <div
           className="pointer-events-none absolute top-0 -translate-x-1/2 rounded-xl bg-ink px-3 py-2 text-base text-white"
           style={{ left: `${((left + slot * hover + slot / 2) / W) * 100}%` }}
@@ -178,8 +179,8 @@ function ActivityChart({ garden }: { garden: GardenState }) {
       <table className="sr-only">
         <caption>Задания по дням</caption>
         <tbody>
-          {data.map((d, i) => (
-            <tr key={i}><th scope="row">{fmtDay.format(d.date)}</th><td className="text-right">{d.value}</td></tr>
+          {data.map((d) => (
+            <tr key={dayKey(d.date)}><th scope="row">{fmtDay.format(d.date)}</th><td className="text-right">{d.value}</td></tr>
           ))}
         </tbody>
       </table>
@@ -192,7 +193,7 @@ function ResetButton() {
     <button
       data-manual-only="" className="min-h-14 justify-self-start text-lg font-semibold text-ink-soft underline underline-offset-4"
       onClick={() => {
-        if (window.confirm("Удалить сад, капли и историю занятий на этом устройстве? Это нельзя отменить.")) resetAll();
+        if (window.confirm("Начать сад заново? Растения, монеты, капли и покупки будут сброшены. История занятий и настройки руки сохранятся. Отменить сброс нельзя.")) resetGarden();
       }}
     >
       Начать сад заново

@@ -1,0 +1,102 @@
+.atlas {
+  display: grid;
+  gap: .65rem;
+  padding-top: .7rem;
+}
+.caption {
+  margin: 0;
+  color: #36513c;
+  font-size: .95rem;
+}
+.groups {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .65rem;
+}
+.group {
+  --edge: #54764c;
+  --ink: #244333;
+  --fabric: #e6efba;
+  min-width: 0;
+  overflow: hidden;
+  border: 2px solid var(--edge);
+  border-radius: .4rem;
+  background: #fff8dd;
+  box-shadow: 0 3px 0 rgb(49 41 30 / .16);
+}
+.group[data-atlas-group="uncommon"] { --edge: #9a7452; --ink: #5a3525; --fabric: #f8d99b; }
+.group[data-atlas-group="rare"] { --edge: #4e7991; --ink: #214958; --fabric: #dbf0ef; }
+.group[data-atlas-group="mythic"] { --edge: #765790; --ink: #4a2d65; --fabric: #ebddf8; }
+.heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: .4rem;
+  padding: .4rem .55rem;
+  border-bottom: 2px solid var(--edge);
+  background: var(--fabric);
+  color: var(--ink);
+}
+.heading h3, .heading strong {
+  margin: 0;
+  font-size: .95rem;
+  font-weight: 740;
+  line-height: 1.15;
+}
+.heading strong { font-variant-numeric: tabular-nums; flex-shrink: 0; }
+.samples {
+  display: flex;
+  align-items: stretch;
+  min-height: 5rem;
+  gap: .3rem;
+  margin: 0;
+  padding: .25rem .4rem .4rem;
+  list-style: none;
+}
+.sample {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  flex: 1;
+  color: #244333;
+}
+.sample + .sample { border-inline-start: 1px solid #dbcc9f; }
+.model {
+  display: block;
+  width: 3.6rem;
+  height: 3.6rem;
+  flex: 0 0 auto;
+}
+.name {
+  padding-inline: .22rem;
+  font-size: .83rem;
+  font-weight: 650;
+  line-height: 1.15;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.question {
+  display: grid;
+  place-items: center;
+  background: var(--fabric);
+  width: 2.75rem;
+  aspect-ratio: 1;
+  border: 1px solid var(--edge);
+  border-bottom-width: 3px;
+  border-radius: .38rem;
+  color: var(--ink);
+  font-size: 1.65rem;
+  font-weight: 780;
+  line-height: 1;
+}
+@media (max-width: 440px) {
+  .groups { gap: .45rem; }
+  .heading { padding: .4rem; }
+  .heading h3, .heading strong { font-size: .86rem; }
+  .model { width: 3.1rem; height: 3.1rem; }
+}
+@media (max-width: 345px) {
+  .groups { grid-template-columns: minmax(0, 1fr); }
+}

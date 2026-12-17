@@ -63,6 +63,18 @@ function singularity(ctx: Context, time: number, stage: number) {
     ctx.restore();
   }
   if (large) {
+    // Two pieces of an antique armillary arm wrap the outer silhouette.
+    ctx.save();
+    ctx.rotate(-.51);
+    arc(14.0,7.8,Math.PI*.86,Math.PI*1.73,"#ae84cd",.24);
+    arc(14.0,7.8,Math.PI*1.88,Math.PI*2.48,"#ffd28c",.32);
+    for(let i=0;i<3;i++){
+      const a=time*.37+i*2.094, x=14*cos(a), y=7.8*sin(a), r=i===0?.92:.55;
+      ctx.save();ctx.translate(x,y);ctx.rotate(Math.PI/4);
+      ctx.fillStyle=i===0?"#ffeeac":"#ceb6ff";ctx.fillRect(-r,-r,2*r,2*r);
+      ctx.fillStyle="#68467a";ctx.fillRect(0,0,r,r);ctx.restore();
+    }
+    ctx.restore();
     for (let i=0;i<45;i++) {
       const f = (i*.617+time*.23)%1, r = 15-6*f, a = time*.86+i*2.12+f*1.7;
       ctx.globalAlpha = opacity*sin(f*PI);
@@ -105,7 +117,7 @@ function drawRose(ctx: Context, time: number, stage: number, yaw: number) {
   const mature = stage === 2;
   const stretch = mature ? 1+.032*sin(time*1.4) : .42;
   const faces = [];
-  for (const {vertices,color} of petals) {
+  for (const [index,{vertices,color}] of petals.entries()) {
     const points = vertices.map(([x,y,z]) => {
       const v = (y-11.2)*(mature ? 1 : .73);
       const dx = x*stretch-.09*v*sin(time*1.7);
@@ -116,16 +128,25 @@ function drawRose(ctx: Context, time: number, stage: number, yaw: number) {
     for (let j=0;j<4;j++) for (let k=0;k<8;k++) {
       const i = j*9+k, a=points[i], b=points[i+1], c=points[i+10], d=points[i+9];
       const light = [0.51,.74,.96,1.18][j] + (k < 4 ? .08 : -.04);
-      faces.push({a,b,c,d,depth:(a.z+b.z+c.z+d.z)/4, color:tint(color,light), rim:j===3});
+      faces.push({a,b,c,d,depth:(a.z+b.z+c.z+d.z)/4, color:tint(color,light), rim:j===3, vein:k===4 && j>0 && index%2===0, frostTip:k===3 && j===3});
     }
   }
   faces.sort((a,b)=>a.depth-b.depth);
-  for(const {a,b,c,d,color,rim} of faces) {
+  for(const {a,b,c,d,color,rim,vein,frostTip} of faces) {
     ctx.fillStyle = ctx.strokeStyle = color;
     ctx.lineWidth = .055;
     ctx.beginPath();
     ctx.moveTo(a.x,a.y); ctx.lineTo(b.x,b.y); ctx.lineTo(c.x,c.y); ctx.lineTo(d.x,d.y);
     ctx.closePath(); ctx.fill(); ctx.stroke();
+    // Fine engraved seams in the ice; only a few panels reflect at once.
+    if (vein) {
+      ctx.strokeStyle="#c9f3ff";ctx.lineWidth=.095;
+      ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(d.x,d.y);ctx.stroke();
+    }
+    if (frostTip) {
+      ctx.fillStyle="#e7ffff";ctx.beginPath();ctx.moveTo(c.x,c.y);
+      ctx.lineTo((a.x+c.x)*.5,(a.y+c.y)*.5);ctx.lineTo(d.x,d.y);ctx.fill();
+    }
     if (rim) {
       ctx.beginPath(); ctx.moveTo(c.x,c.y); ctx.lineTo(d.x,d.y);
       ctx.lineWidth = .26; ctx.strokeStyle = "#dbffff"; ctx.stroke();
@@ -164,6 +185,9 @@ export function drawPlant(ctx: Context, kind: Model, stage: number, time: number
   const boxes = [];
   for (const [group,color,bx,by,bz,w,h,d] of model === "orbit" ? roots : models[model]) {
     let x = bx, y = by, z = bz, growth = 1;
+    if (stage===1 && (group==="spire" || group==="shoot")) {
+      x*=.7;z*=.7;y*=.67;growth=.65;
+    }
     if (group === "lid") { x += opening*6; y += opening*13; }
     if (model === "packet" && group !== "lid") y -= opening*22;
     if (stage === 1 && group === "head") {

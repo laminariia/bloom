@@ -84,7 +84,7 @@ function read(): GardenState {
     const s = window.localStorage.getItem(KEY);
     return s ? sanitize(JSON.parse(s)) : defaultState();
   } catch {
-    lastError = "Не удалось прочитать сохранённый сад. Начинаем с нового.";
+    lastError = "Не удалось прочитать сохранённый сад. Работаем в памяти, не заменяя нечитаемую запись.";
     return defaultState();
   }
 }
@@ -99,7 +99,18 @@ export const getServerState = () => SERVER_STATE;
 export function setState(update: (s: GardenState) => GardenState) {
   state = update(getState());
   try {
-    window.localStorage.setItem(KEY, JSON.stringify(state));
+    // The published exercise-report build and this game share this key. Its
+    // journal can use a different measurement protocol: never reinterpret it,
+    // synthesize entries from rewards, or erase it on a garden write. Read
+    // through at write time, so an already-delivered external update wins.
+    const stored = window.localStorage.getItem(KEY);
+    const current: unknown = stored === null ? null : JSON.parse(stored);
+    if (stored !== null && (!current || typeof current !== "object" || Array.isArray(current))) {
+      throw new Error("Unreadable saved state");
+    }
+    const payload = current && typeof current === "object" && "journal" in current
+      ? { ...state, journal: current.journal } : state;
+    window.localStorage.setItem(KEY, JSON.stringify(payload));
     lastError = null;
   } catch {
     // Переполнено или запрещено (приватный режим): работаем в памяти и честно предупреждаем.
@@ -119,6 +130,11 @@ export function subscribe(l: () => void) {
 
 export const getStorageError = () => lastError;
 
-export function resetAll() {
-  setState(() => defaultState());
+/** Reset game objects only. A garden is not the person's practice history. */
+export function resetGarden() {
+  setState(s => {
+    const fresh = defaultState();
+    return { ...fresh, arm: s.arm, calibrations: s.calibrations, sessions: s.sessions,
+      tasksCompleted: s.tasksCompleted, farm: { ...fresh.farm, reward: s.farm.reward } };
+  });
 }

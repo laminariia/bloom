@@ -1,6 +1,6 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { gestureCommand, clearHighlight, controls, highlight } from "@/lib/focus";
+import { gestureCommand, gestureScope, clearHighlight, controls, highlight } from "@/lib/focus";
 import { handSignal, SqueezeSeries, type GestureMode } from "@/lib/gestures";
 import type { PoseFrame } from "./usePoseDetection";
 
@@ -44,7 +44,7 @@ export function useGestureInput(mode: GestureMode | null, screen: string, traini
   const preview = useRef<HTMLCanvasElement>(null);
   const [hint, setHint] = useState("");
   const series = useRef(new SqueezeSeries());
-  const origin = useRef<Element | null>(null);
+  const origin = useRef<{focus: Element | null; scope: ParentNode} | null>(null);
   const wrist = useRef<{x:number; y:number} | null>(null);
   const [trial, setTrial] = useState("");
   useEffect(() => {
@@ -58,15 +58,18 @@ export function useGestureInput(mode: GestureMode | null, screen: string, traini
     const prepare = () => {
       if (training) return;
       const items = controls();
-      if (items.length) highlight(items[0]);
+      const active = document.activeElement;
+      if (items.length && !series.current.engaged && (!active || !items.some(el => el === active))) highlight(items[0]);
     };
     // После перехода ждём монтирования нового экрана, без клика.
-    const timer = setTimeout(prepare, 360);
-    const interrupt = () => { clearTimeout(timer); reset(); };
+    const timer = requestAnimationFrame(prepare);
+    const interrupt = () => { cancelAnimationFrame(timer); reset(); };
+    document.addEventListener("visibilitychange", interrupt);
     document.addEventListener("keydown", interrupt, true);
     document.addEventListener("pointerdown", interrupt, true);
     return () => {
-      clearTimeout(timer);
+      cancelAnimationFrame(timer);
+      document.removeEventListener("visibilitychange", interrupt);
       document.removeEventListener("keydown", interrupt, true);
       document.removeEventListener("pointerdown", interrupt, true);
       reset();
@@ -84,7 +87,12 @@ export function useGestureInput(mode: GestureMode | null, screen: string, traini
     const jump = prev && p && Math.hypot((prev.x-p.x)*aspect,prev.y-p.y) > .22;
     const signal = jump ? "lost" : handSignal(landmarks ?? undefined, aspect, mode);
     wrist.current = signal === "lost" ? null : p ?? null;
-    if (!seq.pending && !seq.closed) origin.current = document.activeElement;
+    const scope = gestureScope(), focus = document.activeElement;
+    if (seq.engaged && origin.current && (scope !== origin.current.scope || focus !== origin.current.focus)) {
+      seq.reset();
+      origin.current = null;
+    }
+    if (!seq.engaged) origin.current = {focus, scope};
     const result = seq.update(signal, t);
     setHint(signal === "lost" ? "Покажите одну кисть целиком" :
       seq.closed ? "Разожмите пальцы" :
@@ -97,7 +105,7 @@ export function useGestureInput(mode: GestureMode | null, screen: string, traini
       setTrial(result === "next" ? "Одно сжатие · переход" : "Два сжатия · нажатие");
       return;
     }
-    gestureCommand(result, origin.current);
+    if (origin.current?.scope === gestureScope()) gestureCommand(result, origin.current.focus);
   }, [mode, training]);
   return { hint, trial, read, preview };
 }

@@ -1,4 +1,5 @@
 import { drawPlant } from "./farm-art";
+import { showTheatre } from "./seed-theatres";
 import type { FarmCropId } from "@/services/farm";
 
 type Ctx = CanvasRenderingContext2D;
@@ -53,7 +54,7 @@ function eclipse(ctx:Ctx,t:number,extent:number) {
   ctx.scale(1,.48);
   ctx.globalCompositeOperation="lighter";
   const width = 1-.95*force+.32*sin(PI*release);
-  for(let j=0;j<1250;j++) {
+  for(let j=0;j<450;j++) {
     const f=(j*.61803399)%1;
     const r=(185+f*530)*width;
     const a=PI*f*1.25+PI*(j%2)+sin(j*17)*.095+sin(j*4.1)*.23+t*(.09+.12*(1-f));
@@ -64,7 +65,7 @@ function eclipse(ctx:Ctx,t:number,extent:number) {
     else ctx.fillRect(p,q,1+j%3,2+j%4);
   }
   ctx.restore();
-  for (let j=0;j<310;j++) {
+  for (let j=0;j<164;j++) {
     const a=j*2.4 + force*(j%4)*.45;
     const r=(20+(j*137.23)%extent)*(1-.975*force);
     const trail=(1+force*force*118+sin(PI*release)*160)*(1-retreat*.9);
@@ -73,6 +74,22 @@ function eclipse(ctx:Ctx,t:number,extent:number) {
     ctx.lineWidth=j%5 ? 1 : 2;
     line(ctx,r*cos(a),r*sin(a),(r+trail)*cos(a+.08*force),(r+trail)*sin(a+.08*force));
   }
+  // The observatory's broken meridians converge on the vanishing point.
+  ctx.save();
+  ctx.rotate(-.39);
+  const align=ease(progress(t,.45,2.54)), spread=out(progress(t,3.0,4.47));
+  const orbit=252-202*align+165*spread;
+  ctx.globalAlpha=(.72-.45*spread)*ease(progress(t,.12,.7));
+  for(let i=0;i<3;i++){
+    ctx.rotate(Math.PI/3);
+    ctx.lineWidth=1.7;ctx.strokeStyle=i===1?"#c08cd6":"#edc77e";
+    ctx.beginPath();ctx.ellipse(0,0,orbit,orbit*.49,0,.29,Math.PI-.25);ctx.stroke();
+    ctx.beginPath();ctx.ellipse(0,0,orbit,orbit*.49,0,Math.PI+.29,2*Math.PI-.25);ctx.stroke();
+    const a=.42+t*.52+i*.62;
+    ctx.fillStyle=i===1?"#b9abff":"#fff0a4";
+    ctx.save();ctx.translate(orbit*cos(a),orbit*.49*sin(a));ctx.rotate(Math.PI/4);ctx.fillRect(-3,-3,6,6);ctx.restore();
+  }
+  ctx.restore();
   if(t<2.9) {
     ctx.globalAlpha=pull;
     ctx.shadowColor="#ff7133"; ctx.shadowBlur=18;
@@ -112,9 +129,9 @@ function eclipse(ctx:Ctx,t:number,extent:number) {
   ctx.beginPath(); ctx.arc(0,0,111,0,circle); ctx.fill();
   ring(ctx,110,1,3,"#ffeda8");
   const tilt=.12+.04*sin(2*t);
-  for (let j=0;j<60;j++) {
-    const r=124+j*3.7;
-    ctx.globalAlpha=opacity*(1-j/65);
+  for (let j=0;j<40;j++) {
+    const r=124+j*5.5;
+    ctx.globalAlpha=opacity*(1-j/43);
     ctx.strokeStyle=j%3===0 ? "#ffda91":"#f7551d";
     ctx.lineWidth=j%4 ? 1.6:3.2;
     ctx.beginPath();
@@ -136,7 +153,23 @@ function winter(ctx:Ctx,t:number) {
   const unfurl=out(progress(t,.72,2.17));
   const burst=ease(progress(t,2.05,2.94));
   ctx.save();
-  ctx.rotate(.2*t);
+  // Six faceted petals form a closed crystal lantern, then separate around the flower.
+  const lantern=ease(progress(t,.48,1.12)), blossom=ease(progress(t,1.18,2.46));
+  ctx.save();
+  for(let i=0;i<6;i++){
+    const a=i*PI/3-PI/2+blossom*.24;
+    const r=36+blossom*122;
+    ctx.save();ctx.rotate(a);ctx.translate(r,0);ctx.rotate(-blossom*.19);
+    ctx.globalAlpha=lantern*(.73-.41*blossom);
+    const facet=(v:number[][],c:string)=>{ctx.fillStyle=c;ctx.beginPath();v.forEach(([x,y],k)=>k?ctx.lineTo(x,y):ctx.moveTo(x,y));ctx.closePath();ctx.fill();};
+    const length=58+25*blossom;
+    facet([[-27,0],[13,-22],[length,0],[10,6]],"#a0f8fa");
+    facet([[-27,0],[10,6],[length,0],[21,25]],"#4a86d0");
+    facet([[13,-22],[length,0],[34,-3]],"#efffff");
+    ctx.restore();
+  }
+  ctx.restore();
+  ctx.rotate(.12*t);
   ctx.globalAlpha=unfurl*(1-.73*burst);
   ctx.strokeStyle="#bafaff";
   ctx.shadowColor="#54eaff"; ctx.shadowBlur=12;
@@ -184,20 +217,18 @@ function spores(ctx:Ctx,t:number) {
   ctx.restore();
 }
 
-export function drawSeedScene(ctx:Ctx,kind:FarmCropId,t:number,x:number,y:number,scale:number) {
-  const [split,appear,title,sky,horizon,light]=scenes[kind];
+export function drawSeedScene(ctx:Ctx,kind:FarmCropId,t:number,x:number,y:number,scale:number,plate:HTMLCanvasElement) {
+  const [split,appear,title,sky,,light]=scenes[kind];
   const cosmic=kind==="orbit", sun=kind==="sunflower";
   const {width,height}=ctx.canvas;
   const extent=Math.hypot(width,height)/scale;
   const reveal=out(progress(t,appear,appear+.54));
   const settling=ease(progress(t,title-.6,title));
-  const skyFade=cosmic ? 1-.94*progress(t,2,2.59)*(1-progress(t,2.86,3.64)) : 1;
+  const skyFade=cosmic ? 1-.55*progress(t,2,2.59)*(1-progress(t,2.86,3.64)) : 1;
   ctx.save();
   ctx.fillStyle=sky; ctx.fillRect(0,0,width,height);
-  const field=ctx.createLinearGradient(0,0,0,height);
-  field.addColorStop(0,sky); field.addColorStop(.44,horizon); field.addColorStop(.82,sky);
   ctx.globalAlpha=skyFade;
-  ctx.fillStyle=field; ctx.fillRect(0,0,width,height);
+  showTheatre(ctx,plate,t,appear);
   const lift = (cosmic ? 1-ease(progress(t,4,5.08)) : 1-ease(progress(t,split,appear+.34)));
   const focus = y+(height*.45-y)*lift;
   ctx.translate(x,focus); ctx.scale(scale,scale);

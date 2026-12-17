@@ -15,14 +15,19 @@ const HANDS = [
  */
 export function pointer(lms: Landmark[], aspect: number, prefer: number) {
   const L = lms[11], R = lms[12];
-  if (!L || !R || (L.visibility ?? 0) < 0.5 || (R.visibility ?? 0) < 0.5) return "away" as const;
+  if (!L || !R || !Number.isFinite(aspect) || aspect <= 0 || (L.visibility ?? 0) < 0.5 || (R.visibility ?? 0) < 0.5) return "away" as const;
   const W = Math.hypot((L.x - R.x) * aspect, L.y - R.y);
-  if (W < 0.04) return "away" as const;
+  if (!Number.isFinite(W) || W < 0.04) return "away" as const;
   let best: { x: number; y: number; hand: number; rel: number } | null = null;
+  let sawHand = false;
   for (const [i, h] of HANDS.entries()) {
-    const pts = h.pts.map((k) => lms[k]).filter((p) => p && (p.visibility ?? 0) > 0.5);
-    if (!pts.length) continue;
-    const px = pts.reduce((a, p) => a + p.x, 0) / pts.length, py = pts.reduce((a, p) => a + p.y, 0) / pts.length;
+    const pts = h.pts.map((k,j) => ({p:lms[k],w:j === 0 ? 2 : 1})).filter(({p}) =>
+      p && (p.visibility ?? 0) > .5 && Number.isFinite(p.x) && Number.isFinite(p.y) &&
+        p.x >= -.02 && p.x <= 1.02 && p.y >= -.02 && p.y <= 1.02);
+    if (pts.length < 2) continue;
+    sawHand = true;
+    const sum = pts.reduce((a,{w}) => a+w,0);
+    const px = pts.reduce((a,{p,w}) => a+p.x*w,0)/sum, py = pts.reduce((a,{p,w}) => a+p.y*w,0)/sum;
     const S = lms[h.s], O = lms[h.o];
     const rel = (py - S.y) / W;
     // У уже выбранной руки порог чуть ниже, чтобы кружок не мигал на границе.
@@ -35,5 +40,5 @@ export function pointer(lms: Landmark[], aspect: number, prefer: number) {
       best = { x: Math.min(1, Math.max(0, x)), y: Math.min(1, Math.max(0, y)), hand: i, rel };
     }
   }
-  return best;
+  return sawHand ? best : "away" as const;
 }

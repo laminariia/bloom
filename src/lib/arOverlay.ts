@@ -1,6 +1,7 @@
 import type { ActionId, Arm, Calibration } from "@/types";
 import type { ChallengeKind, TaskRule } from "@/config/exercises";
 import { LM, targetPoint, type Frame, type Landmark } from "@/services/movementAnalyzer";
+import { advanceARTarget, paintTargetRing as ring, type ARTarget } from "./arTarget";
 import { CAN, FLOSS, LEAF, cupPattern } from "./patterns";
 
 /** Что рисовать поверх камеры: предмет в руке и цель, до которой тянуться. */
@@ -17,7 +18,7 @@ export interface Overlay {
 export interface OverlayAnim {
   reps: number;
   at: number;
-  tgt?: { x: number; y: number; action: ActionId };
+  tgt?: ARTarget;
 }
 
 type Pt = { x: number; y: number };
@@ -62,29 +63,6 @@ function stitch(
 function cellAt(cx: number, cy: number, cell: number, anchor: [number, number], angle: number, flip: boolean, c: number, r: number): Pt {
   const lx = (c - anchor[0] + 0.5) * cell * (flip ? -1 : 1), ly = (r - anchor[1] + 0.5) * cell;
   return { x: cx + lx * Math.cos(angle) - ly * Math.sin(angle), y: cy + lx * Math.sin(angle) + ly * Math.cos(angle) };
-}
-
-/** Цель: пунктирное кольцо; пока рука держит цель, по нему бежит золотая дуга удержания. */
-function ring(ctx: CanvasRenderingContext2D, p: Pt, r: number, holding: boolean, hold: number, done = false) {
-  ctx.save();
-  ctx.lineWidth = 4;
-  if (done) {
-    ctx.strokeStyle = "#6FA84E";
-    ctx.lineWidth = 7;
-    ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, Math.PI * 2); ctx.stroke();
-  } else if (holding) {
-    ctx.strokeStyle = "rgba(233,169,58,0.4)";
-    ctx.lineWidth = 7;
-    ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, Math.PI * 2); ctx.stroke();
-    ctx.strokeStyle = "#E9A93A";
-    ctx.lineCap = "round";
-    ctx.beginPath(); ctx.arc(p.x, p.y, r, -Math.PI / 2, -Math.PI / 2 + hold * Math.PI * 2); ctx.stroke();
-  } else {
-    ctx.strokeStyle = "rgba(255,255,255,0.9)";
-    ctx.setLineDash([10, 8]);
-    ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, Math.PI * 2); ctx.stroke();
-  }
-  ctx.restore();
 }
 
 /** Яблоко: красный бок с бликом, черенок и листок. (x, y) — центр, r — радиус. */
@@ -191,34 +169,34 @@ export function drawOverlay(
     if (!p) return null;
     const q = toPx(p);
     // Точки позы дрожат от кадра к кадру: цель стоит на месте, пока сдвиг мал, и плавно догоняет большой.
-    const s = anim.tgt;
-    if (!s || s.action !== ov.action) anim.tgt = { ...q, action: ov.action };
-    else if (Math.hypot(q.x - s.x, q.y - s.y) > W * 0.08) { s.x += (q.x - s.x) * 0.08; s.y += (q.y - s.y) * 0.08; }
-    const t = anim.tgt!;
+    const t = advanceARTarget(anim.tgt, q, { ...size, aspect, arm:ov.arm, action:ov.action }, W, now);
+    anim.tgt = t;
     return { x: Math.min(size.w - pad, Math.max(pad, t.x)), y: Math.min(size.h - pad, Math.max(pad, t.y)) };
   };
   const cell = W * 0.075;
 
   if (ov.action === "water") {
     // Лейка висит в кисти за ручку; поднимаете руку — носик наклоняется над грядкой.
-    const bed = target();
-    if (bed) {
-      ring(ctx, bed, W * 0.3, holding, hold, done && since < 900);
-      const bx = bed.x, by = size.h - cell * 2.2;
+    const guide = target();
+    const halfPatch = Math.min(size.w / 2, cell * (SOIL[0].length / 2 + .2));
+    const bed = guide ? { x:Math.max(halfPatch,Math.min(size.w-halfPatch,guide.x)), y:size.h-cell*2.2 } : null;
+    if (guide && bed) {
+      ring(ctx, guide, W * 0.3, holding, hold, done && since < 900);
+      const bx = bed.x, by = bed.y;
       stitch(ctx, SOIL, bx, by, cell, [6, 1]);
       for (let i = 0; i < reps; i++) stitch(ctx, SPROUT, bx + (i - (ov.rule.reps - 1) / 2) * cell * 3.4, by - cell * 1.2, cell, [2.5, 2.5]);
     }
     if (!hand) return;
     const angle = sign * progress * 0.7;
     stitch(ctx, CAN, hand.x, hand.y, cell, [3.5, 0.4], angle, flip);
-    if (holding) {
-      const tip = cellAt(hand.x, hand.y, cell, [3.5, 0.4], angle, flip, 9.6, 1);
-      const bottom = size.h - cell * 3;
+    if (holding && bed) {
+      const tip = cellAt(hand.x, hand.y, cell, [3.5, 0.4], angle, flip, 9, 1);
       ctx.fillStyle = FLOSS.w;
       for (let i = 0; i < 7; i++) {
         const k = (now / 650 + i / 7) % 1;
         ctx.beginPath();
-        ctx.arc(tip.x + out.x * W * 0.18 * k, tip.y + (bottom - tip.y) * k * k, cell * 0.45, 0, Math.PI * 2);
+        const endX = bed.x + (i % 3 - 1) * cell * .65;
+        ctx.arc(tip.x + (endX - tip.x) * k * (.55 + .45 * k), tip.y + (bed.y - tip.y) * k * k, cell * 0.45, 0, Math.PI * 2);
         ctx.fill();
       }
     }

@@ -1,7 +1,10 @@
 type Target = HTMLElement | SVGElement;
-export function controls() {
-  const dialog = Array.from(document.querySelectorAll<HTMLElement>('[aria-modal="true"]')).at(-1);
-  const scope = dialog ?? document;
+export function gestureScope(): ParentNode {
+  const dialogs = Array.from(document.querySelectorAll<HTMLElement>('[aria-modal="true"]'));
+  return dialogs.findLast(el => el.matches("dialog") ? el.hasAttribute("open") : el.getClientRects().length > 0) ?? document;
+}
+
+export function controls(scope: ParentNode = gestureScope()) {
   const items = Array.from(scope.querySelectorAll<Target>(
     'button:not(:disabled),a[href]:not([href^="tel:"]),[role="button"][tabindex="0"]',
   )).filter(el => !el.closest('[inert],[hidden],[data-manual-only],[aria-hidden="true"],[aria-disabled="true"]') &&
@@ -33,6 +36,6 @@ export function gestureCommand(result: "next" | "activate", origin: Element | nu
   if (!items.length || document.activeElement !== origin) return;
   const i = items.findIndex(el => el === origin);
   if (result === "next") highlight(items[(i + 1) % items.length]);
-  else if (i >= 0 && items[i].hasAttribute("data-gesture-focus")) activate(items[i]);
+  else if (i >= 0) activate(items[i]);
   else highlight(items[Math.max(0,i)]);
 }

@@ -237,6 +237,8 @@ for (const aspect of [1, 4 / 3]) {
     l[12] = { x: 0.4, y: 0.4, visibility: 1 };
     l[15] = { x: 0.62, y: 0.75, visibility: 1 }; // левая опущена
     l[16] = { ...rw, visibility: 1 };
+    l[17] = { ...l[15] }; // у каждой видимой кисти хотя бы две точки
+    l[18] = { ...l[16] };
     return l;
   };
   assert.equal(pointer(body({ x: 0.38, y: 0.76 }), 1, -1), null, "руки опущены");
@@ -250,6 +252,9 @@ for (const aspect of [1, 4 / 3]) {
   const away = body({ x: 0.4, y: 0.3 });
   away[11] = { ...away[11], visibility: 0.1 };
   assert.equal(pointer(away, 1, -1), "away");
+  const missing = body({ x: 0.38, y: 0.76 });
+  for (const i of [15, 16, 17, 18]) missing[i].visibility = 0;
+  assert.equal(pointer(missing, 1, -1), "away", "исчезновение обеих кистей не взводит курсор");
 }
 
 // 16. Фоновые вкладки, пропуски и немонотонные метки не продлевают удержание.

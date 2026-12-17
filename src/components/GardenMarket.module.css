@@ -1,0 +1,89 @@
+/* Bloom's roadside produce stand: drawn with the same wood, ink and
+   produce as the field rather than importing another game's art. */
+.market {
+  --stall-deep: #5e3c27;
+  --stall-wood: #b7794a;
+  --stall-light: #edbd79;
+  --stall-paper: #fff1cf;
+  --stall-cream: #fff8e6;
+}
+.lettering { display:flex; justify-content:space-between; align-items:end; gap:.55rem; margin:0 0 .75rem; }
+.lettering h2 { font-size:clamp(1.6rem,3vw,2.35rem); line-height:1.08; letter-spacing:-.035em; font-weight:780; }
+.lettering p { display:flex; align-items:center; gap:.4rem; color:#4f6047; font-size:.82rem; margin-top:.29rem; }
+.lettering p svg { flex:none; }
+.wallet {
+  display:inline-flex; align-items:center; gap:.35rem; flex:none;
+  min-height:2.15rem; padding:.15rem .52rem; border:2px solid #926644; border-radius:4px;
+  color:#523527; background:#ffecaa; box-shadow:inset 0 -2px #ddbe81; font-weight:680; font-variant-numeric:tabular-nums;
+}
+.wallet svg { width:1.45rem; height:1.45rem; flex:none; }
+.awning {
+  height:clamp(1.8rem,5vw,2.6rem); position:relative; z-index:1; margin:0 -.2rem;
+  border:2px solid #8d573b; border-top-width:3px; border-radius:5px 5px 2px 2px;
+  background:repeating-linear-gradient(90deg,#b4533a 0 6.25%,#fff0c8 6.25% 12.5%);
+  box-shadow:inset 0 -5px #633d3628,inset 0 3px #fff5dc4d,0 3px #5e3c27;
+}
+.crates {
+  margin:0; padding:.7rem; display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:.62rem; list-style:none;
+  border:2px solid var(--stall-deep); border-top:0; border-radius:0 0 5px 5px;
+  background:#a56f46; box-shadow:inset 0 0 0 3px #95603e,0 3px #6f4b35;
+}
+.crate {
+  min-width:0; display:flex; flex-direction:column;
+  padding:.44rem .52rem .55rem;
+  border:2px solid #6f4c34; border-radius:3px;
+  background:#f2cc8e; color:#46362a;
+  box-shadow:inset 0 2px #ffe8ba,inset -2px -2px #b98952,0 2px #805438;
+}
+.top {
+  display:flex; justify-content:space-between; align-items:center; gap:.2rem; color:#624b34;
+  font-size:.75rem; font-weight:660;
+}
+.top>span:first-child { font-variant-numeric:tabular-nums; color:#68472d; }
+.display {
+  position:relative; display:grid; place-items:center; height:4.5rem; margin:.27rem 0 .46rem; overflow:hidden;
+  background:#ce9b5f; border:1px solid #9c6d48; box-shadow:inset 0 3px #b48253,inset 0 -2px #efbf81;
+}
+.display canvas { position:absolute; inset:0; width:100%; height:100%; object-fit:contain; }
+.crate[data-state="sold"] .display canvas { filter:saturate(.65); opacity:.63; }
+.soldStamp {
+  position:absolute; inset:50% auto auto 50%; transform:translate(-50%,-50%) rotate(-9deg);
+  display:flex; align-items:center; gap:.22rem; white-space:nowrap; padding:.18rem .4rem; color:#fff4dc; background:#5d6940;
+  border:2px solid #fff0cf; border-radius:2px; box-shadow:0 2px #4b4d33; font-weight:750; font-size:.8rem;
+}
+.crate[data-state="locked"] { background:#dec29b; box-shadow:inset 0 2px #f5dcb5,inset -2px -2px #ad8e65,0 2px #805438; }
+.crate[data-state="locked"] .display { background:#bb9369; }
+.padlock {
+  display:grid; place-items:center; width:2.6rem; height:2.6rem; background:#83603d; color:#fff1d0;
+  border:1px solid #6f482c; border-radius:4px; box-shadow:inset 0 -2px #6f4a31;
+}
+.padlock svg { width:1.5rem; height:1.5rem; }
+.crate h3 { font-size:.98rem; line-height:1.18; font-weight:730; overflow-wrap:break-word; }
+.crate p { color:#574535; font-size:.76rem; line-height:1.2; padding:.25rem 0 .5rem; }
+.tag {
+  margin-top:auto; display:flex; justify-content:center; align-items:center; gap:.34rem;
+  width:100%; min-height:2.78rem; padding:.2rem;
+  border:2px solid #765132; border-radius:3px; background:#fff2c9; color:#463723;
+  box-shadow:inset 0 -3px #dca96a,0 2px #835836;
+  font-size:.85rem; font-weight:690; touch-action:manipulation; cursor:pointer;
+}
+.tag svg { width:1.16rem; height:1.16rem; flex:none; }
+.tag:hover:not(:disabled) { background:#fff8df; }
+.tag:active:not(:disabled) { transform:translateY(1px); }
+.crate .tag:disabled { opacity:1; box-shadow:inset 0 -2px #c3aa80; }
+.hint { color:#554e39; font-size:.83rem; margin:.75rem 0 .08rem; }
+@media (max-width: 39.99rem) {
+  .lettering { align-items:center; }
+  .lettering p {max-width:11rem; line-height:1.12;}
+  .wallet { font-size:.82rem; }
+  .crates { grid-template-columns:repeat(2,minmax(0,1fr)); gap:.46rem; padding:.55rem; }
+  .display { height:3.55rem; }
+  .crate h3 { font-size:.92rem; }
+  .crate p { font-size:.75rem; }
+}
+@media (max-width: 22rem) {
+  .crates { padding:.4rem; }
+  .crate { padding:.35rem; }
+  .tag { font-size:.76rem; }
+  .tag svg { width:.95rem; height:.95rem; }
+}

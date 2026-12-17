@@ -149,17 +149,8 @@
 .menuList {margin-top:1rem;}
 .group select {min-height:2.85rem;max-width:100%;padding:.35rem .55rem;border:2px solid #9c8e6b;border-radius:3px;background:#fffcef;font:inherit;}
 .stockHeading {margin-top:1.12rem;font-weight:680;}
-.odds,.market,.stock,.atlas {list-style:none;padding:0;margin:.65rem 0 0;}
-.stock li,.atlas li,.market li {border-bottom:1px solid #d4c9a6;}
-.stock li {display:flex;align-items:center;gap:.4rem;}
-.stock strong {margin-left:auto;}
-.item,.product {display:block;width:3rem;height:3rem;flex:none;}
-.market li {display:grid;align-items:center;column-gap:.6rem;padding:.65rem 0;grid-template-columns:3rem 1fr auto;}
-.market .product {grid-column:1;grid-row:1/3;}
-.market li > strong {grid-row:1;grid-column:2;font-size:1rem;}
-.market li>span:not(.product) {grid-column:2;grid-row:2;font-size:.84rem;line-height:1.3;color:#59604c;}
-.market li>button {grid-column:3;grid-row:1/3;min-width:4.4rem;min-height:2.8rem;padding-inline:.45rem;font-size:.88rem;}
-.odds li {display:flex;justify-content:space-between;gap:.5rem;padding:.3rem 0;border-bottom:1px solid #d4c9a6;}
+.odds,.stock,.atlas {list-style:none;padding:0;margin:.65rem 0 0;}
+.stock li,.atlas li,.odds li {display:flex;justify-content:space-between;gap:.5rem;padding:.3rem 0;border-bottom:1px solid #d4c9a6;}
 .atlasKey {margin-top:.8rem; width:100%; justify-content:flex-start;}
 .atlasKey span {margin-left:auto;}
 .atlas li {display:flex;align-items:center;gap:.55rem;}
@@ -192,8 +183,6 @@
   .hotkey,.play {min-height:2.85rem;font-size:.94rem;padding:.4rem .25rem;gap:.35rem;}
   .hotkey svg {width:1.4rem;height:1.4rem;}
   .window {width:min(28rem,calc(100vw - 1rem));max-height:calc(100dvh - 1.3rem);inset:0;margin:auto;}
-  .market .product {width:2.4rem;height:2.4rem;}
-  .market li {grid-template-columns:2.4rem 1fr auto;}
 }
 @media (max-height: 520px) {
   .header,.deck {padding-block:.3rem;}
@@ -215,4 +204,10 @@
 }
 @media (max-width:39.99rem) {
   .demoTag {grid-row:2; grid-column:2; justify-self:end;}
+}
+
+.window[data-garden-window="market"] { width:min(45rem,calc(100vw - 2rem)); inset:0; margin:auto; }
+@media (max-width: 39.99rem) {
+  .window[data-garden-window="market"] { width:calc(100vw - 1rem); }
+  .window[data-garden-window="market"] .windowBody {padding:.8rem .7rem .95rem;}
 }

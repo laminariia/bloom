@@ -2,8 +2,9 @@
 import { useEffect, useRef, useState } from "react";
 import { RotateCcw, Volume2, VolumeX } from "lucide-react";
 import { pinDialogToGarden, useHandsFree } from "@/components/HandsFree";
-import { FARM_CROPS, coins, type FarmCropId } from "@/services/farm";
+import { FARM_CROPS, type FarmCropId } from "@/services/farm";
 import { drawSeedScene, scenes } from "@/lib/seed-scene";
+import { makeTheatre, theatres } from "@/lib/seed-theatres";
 import { playSeedAudio } from "@/lib/seed-audio";
 import { useMedia } from "@/hooks/useMedia";
 import styles from "./SeedReveal.module.css";
@@ -25,6 +26,7 @@ export function SeedReveal({kind, chance, sound, setSound, onClose}: Props) {
   const opener = useRef<HTMLElement | null>(null);
   const crop = FARM_CROPS[kind];
   const title = scenes[kind][2];
+  const [chapter,setChapter]=useState(0);
   const reduced = useMedia("(prefers-reduced-motion: reduce)", false);
   const [done, setDone] = useState(reduced);
   const [run, setRun] = useState(0);
@@ -55,16 +57,19 @@ export function SeedReveal({kind, chance, sound, setSound, onClose}: Props) {
     const ctx = surface.getContext("2d");
     if (!ctx) { requestAnimationFrame(()=>setDone(true)); return; }
     start.current = performance.now();
-    let frame = 0, last = -100, announced = false;
+    const plate=makeTheatre(kind);
+    let frame = 0, last = -100, announced = false, lastChapter = -1;
     let x = 0, y = 0, scale = 1;
     const draw = (now:number) => {
       const elapsed = reduced ? title+1 : (now-start.current)/1000;
-      if (now-last>=30 || reduced) {
+      const part = elapsed<scenes[kind][0] ? 0 : elapsed<scenes[kind][1] ? 1 : 2;
+      if(lastChapter!==part) {lastChapter=part;setChapter(part);}
+      if (now-last>=32 || reduced) {
         last=now;
-        drawSeedScene(ctx,kind,elapsed,x,y,scale);
+        drawSeedScene(ctx,kind,Math.min(elapsed,title+1.1),x,y,scale,plate);
         if (elapsed>=title && !announced) { announced=true; setDone(true); }
       }
-      if (!reduced) frame=requestAnimationFrame(draw);
+      if (!reduced && !document.hidden && elapsed<title+1.12) frame=requestAnimationFrame(draw);
     };
     const resize = () => {
       const ratio=Math.min(1.5,window.devicePixelRatio);
@@ -81,7 +86,9 @@ export function SeedReveal({kind, chance, sound, setSound, onClose}: Props) {
     const observer = new ResizeObserver(resize);
     observer.observe(stage.current!);
     resize();
-    return () => { cancelAnimationFrame(frame); observer.disconnect(); };
+    const visibility=()=>{cancelAnimationFrame(frame);if(!document.hidden){last=-100;draw(performance.now());}};
+    document.addEventListener("visibilitychange",visibility);
+    return () => { cancelAnimationFrame(frame); observer.disconnect(); document.removeEventListener("visibilitychange",visibility); };
   }, [kind, title, run, reduced]);
 
   useEffect(() => {
@@ -118,12 +125,16 @@ export function SeedReveal({kind, chance, sound, setSound, onClose}: Props) {
     onCancel={event => { event.preventDefault(); if(shown) closeReveal(); else skip(); }}>
     <div className={styles.layout}>
       <canvas ref={canvas} aria-hidden="true" />
+      <div data-cinematic-chapter="" className={styles.chapter} aria-hidden="true">
+        <span>{theatres[kind][0]}</span>
+        <small>{shown ? "Гербарий Bloom" : ["Запечатанное семя","Пробуждение","Цветение"][chapter]}</small>
+      </div>
       <div className={styles.stage} ref={stage} />
       <div className={styles.result} aria-live="polite" aria-atomic="true">
         {shown && <div className={styles.title}>
           <p className={styles.rarity}>{crop.rarity} семя</p>
           <h2>{crop.name}</h2>
-          <p className={styles.price}>Шанс в пакете {chance.toLocaleString("ru-RU")}% · Урожай за {coins(crop.value)}</p>
+          <p className={styles.price}>Шанс этого семени в пакете: {chance.toLocaleString("ru-RU")}%</p>
         </div>}
       </div>
       <div className={styles.controls}>

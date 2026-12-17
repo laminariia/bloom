@@ -13,7 +13,9 @@
     "postinstall": "node scripts/copy-mediapipe.mjs",
     "models": "node scripts/models.mjs",
     "check:camera": "node --no-warnings scripts/camera.check.ts",
-    "check:gestures": "node --no-warnings scripts/gestures.check.ts",
+    "check:gestures": "node --no-warnings scripts/gestures.check.ts && node --no-warnings scripts/gesture-replay.check.ts && node --no-warnings scripts/dwell-replay.check.ts",
+    "check:garden": "node --no-warnings scripts/farm.check.ts && node --no-warnings scripts/market.check.ts && node --no-warnings scripts/atlas.check.ts",
+    "check:ar": "node --no-warnings scripts/ar-target.check.ts && node scripts/ar-water.check.mjs",
     "check:analyzer": "node --no-warnings scripts/analyzer.check.ts"
   },
   "dependencies": {

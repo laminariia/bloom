@@ -1,44 +1,42 @@
 "use client";
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { Hand } from "lucide-react";
-import type { Landmark } from "@/services/movementAnalyzer";
-import { activate, controls } from "@/lib/focus";
+import type { PoseFrame } from "@/hooks/usePoseDetection";
+import { activate, controls, gestureScope } from "@/lib/focus";
+import { DWELL, DwellClock, PointerFilter } from "@/lib/dwell";
 import { pointer } from "@/lib/handPointer";
-
-/** Сколько держать кружок на кнопке, чтобы она нажалась. */
-const DWELL_MS = 1600;
-/** Сколько руки должны побыть опущенными, прежде чем можно выбирать. */
-const DOWN_MS = 300;
 
 type Status = "off" | "away" | "lower" | "ready" | "pointing";
 
 const TEXT: Record<Exclude<Status, "off">, string> = {
-  away: "Сядьте так, чтобы камера видела плечи — тогда можно управлять рукой",
+  away: "Расположитесь так, чтобы камера видела плечи и кисть",
   lower: "Опустите руки, потом поднимите одну — появится кружок",
   ready: "Поднимите руку и наведите кружок на кнопку",
   pointing: "Держите кружок на кнопке — она нажмётся сама",
 };
 
-/** Кнопка под кружком (с запасом по краям). В открытом окне — только кнопки окна. */
 type Target = HTMLElement | SVGElement;
-function hit(x: number, y: number): Target | null {
-  let best: Target | null = null, bestD = 28, bestArea = Infinity;
-  for (const el of controls()) {
-    const r = el.getBoundingClientRect();
-    if (!r.width || !r.height) continue;
-    const d = Math.hypot(Math.max(r.left - x, 0, x - r.right), Math.max(r.top - y, 0, y - r.bottom));
-    const area = r.width * r.height;
-    if (d < bestD || (d === bestD && area < bestArea)) { best = el; bestD = d; bestArea = area; }
-  }
-  return best;
+
+function hit(x: number, y: number, current: Target | null, scope: ParentNode): Target | null {
+  const px = Math.min(window.innerWidth-1, Math.max(0,x)), py = Math.min(window.innerHeight-1, Math.max(0,y));
+  const under = document.elementFromPoint(px, py);
+  const items = controls(scope);
+  const direct = items.find(el => el.contains(under)) ?? null;
+  if (direct || !current || !items.includes(current)) return direct;
+
+  // Возле края сохраняем только прежнюю кнопку, никогда не захватываем
+  // соседнюю «на расстоянии». Учитываем перекрытие прокруткой и панелями.
+  const r = current.getBoundingClientRect();
+  const sx = Math.min(r.right-1, Math.max(r.left+1,px)), sy = Math.min(r.bottom-1, Math.max(r.top+1,py));
+  const near = Math.hypot(px-sx,py-sy) <= 9;
+  return near && current.contains(document.elementFromPoint(sx,sy)) ? current : null;
 }
 
 interface Props {
   enabled: boolean;
   /** Смена экрана: после неё руки надо опустить, прежде чем выбирать, — чтобы ничего не нажать случайно. */
   screen: string;
-  landmarksRef: RefObject<Landmark[] | null>;
-  aspectRef: RefObject<number>;
+  frameRef: RefObject<PoseFrame | null>;
   /** В меню без подсказок «как начать»: человек может сидеть с мышкой. Показываем, только когда рука поднята. */
   quiet?: boolean;
 }
@@ -48,78 +46,91 @@ interface Props {
  * Человек сидит в метре от камеры и не подходит к ноутбуку. Видео никуда не уходит — работают
  * те же точки позы, что и в упражнениях.
  */
-export function HandCursor({ enabled, screen, landmarksRef, aspectRef, quiet }: Props) {
+export function HandCursor({ enabled, screen, frameRef, quiet }: Props) {
   const dot = useRef<HTMLDivElement>(null);
   const arc = useRef<SVGCircleElement>(null);
   const [status, setStatus] = useState<Status>("off");
 
   useEffect(() => {
     if (!enabled) return;
-    let raf = 0, shown: Status = "off";
-    const st = {
-      armed: false, downSince: 0, hand: -1,
-      pos: null as { x: number; y: number } | null,
-      target: null as Target | null, since: 0,
-    };
+    let raf = 0, shown: Status = "off", last = -Infinity, hand = -1;
+    let scope = gestureScope(), hovered: Target | null = null;
+    const clock = new DwellClock<Target>(), filter = new PointerFilter();
     const show = (s: Status) => { if (s !== shown) { shown = s; setStatus(s); } };
-    const aim = (el: Target | null, now: number) => {
-      if (st.target === el) return;
-      st.target?.removeAttribute("data-air-hover");
-      el?.setAttribute("data-air-hover", "");
-      st.target = el;
-      st.since = now;
+    const aim = (el: Target | null) => {
+      if (hovered === el) return;
+      hovered?.removeAttribute("data-air-hover");
+      hovered = el;
+      hovered?.setAttribute("data-air-hover", "");
     };
-    const hide = (now: number) => {
-      aim(null, now);
-      st.pos = null;
+    const hide = () => {
+      aim(null);
+      filter.clear();
       if (dot.current) dot.current.style.opacity = "0";
+      arc.current?.setAttribute("stroke-dashoffset", "201");
     };
-
-    let lastTick = 0;
+    const interrupt = () => {
+      clock.reset();
+      hand = -1;
+      hide();
+    };
     const tick = (now: number) => {
       raf = requestAnimationFrame(tick);
-      if (now - lastTick > 300) { hide(now); st.armed = false; st.downSince = 0; }
-      lastTick = now;
-      const lms = landmarksRef.current;
-      const p = lms ? pointer(lms, aspectRef.current || 4 / 3, st.hand) : "away";
-      if (p === "away" || p === null) {
-        st.hand = -1;
-        hide(now);
-        if (p === null) {
-          st.downSince ||= now;
-          if (now - st.downSince > DOWN_MS) st.armed = true;
-        } else { st.downSince = 0; st.armed = false; }
-        show(p === "away" ? "away" : st.armed ? "ready" : "lower");
+      const scopeBefore = gestureScope();
+      if (scope !== scopeBefore) {
+        interrupt();
+        scope = scopeBefore;
+      }
+      const frame = frameRef.current;
+      if (document.hidden || !frame || now - frame.t > DWELL.gap) {
+        interrupt();
+        show("away");
         return;
       }
-      st.downSince = 0;
-      st.hand = p.hand;
-      if (!st.armed) { hide(now); show("lower"); return; }
-
-      const x = p.x * window.innerWidth, y = p.y * window.innerHeight;
-      st.pos = st.pos ? { x: st.pos.x + (x - st.pos.x) * 0.3, y: st.pos.y + (y - st.pos.y) * 0.3 } : { x, y };
-      const el = hit(st.pos.x, st.pos.y);
-      aim(el, now);
-      const k = el ? Math.min(1, (now - st.since) / DWELL_MS) : 0;
+      // Удержание движется только по кадрам, а зависшее видео не нажмёт кнопку.
+      if (frame.t <= last) return;
+      last = frame.t;
+      const p = frame.landmarks ? pointer(frame.landmarks, frame.aspect, hand) : "away";
+      if (p === "away" || p === null) {
+        hand = -1;
+        hide();
+        clock.update({ kind:p === "away" ? "away" : "down", t:frame.t, hand:-1, target:null });
+        show(p === "away" ? "away" : clock.armed ? "ready" : "lower");
+        return;
+      }
+      if (hand >= 0 && hand !== p.hand) filter.clear();
+      hand = p.hand;
+      const point = filter.update({x:p.x*window.innerWidth,y:p.y*window.innerHeight}, frame.t);
+      const target = clock.armed ? hit(point.x,point.y,hovered,scope) : null;
+      const result = clock.update({kind:"up",t:frame.t,hand,target});
+      if (result.fired) {
+        hide();
+        show("lower");
+        activate(result.fired);
+        return;
+      }
+      if (!clock.armed) { hide(); show("lower"); return; }
+      aim(target);
       if (dot.current) {
         dot.current.style.opacity = "1";
-        dot.current.style.transform = `translate(${st.pos.x - 36}px, ${st.pos.y - 36}px)`;
+        dot.current.style.transform = `translate(${point.x - 36}px, ${point.y - 36}px)`;
       }
-      arc.current?.setAttribute("stroke-dashoffset", String(201 * (1 - k)));
+      arc.current?.setAttribute("stroke-dashoffset", String(201 * (1 - result.progress)));
       show("pointing");
-      if (el && k >= 1) {
-        aim(null, now);
-        st.armed = false; // следующее нажатие — только после того, как рука опустится
-        activate(el);
-      }
     };
     raf = requestAnimationFrame(tick);
+    document.addEventListener("visibilitychange", interrupt);
+    document.addEventListener("pointerdown", interrupt, true);
+    document.addEventListener("keydown", interrupt, true);
     return () => {
       cancelAnimationFrame(raf);
-      st.target?.removeAttribute("data-air-hover");
+      document.removeEventListener("visibilitychange", interrupt);
+      document.removeEventListener("pointerdown", interrupt, true);
+      document.removeEventListener("keydown", interrupt, true);
+      hide();
       setStatus("off");
     };
-  }, [enabled, screen, landmarksRef, aspectRef]);
+  }, [enabled, screen, frameRef]);
 
   if (!enabled) return null;
   return (

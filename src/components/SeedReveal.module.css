@@ -140,3 +140,13 @@
   outline: 3px solid #fff3ce;
   outline-offset: 3px;
 }
+
+.chapter {
+  position:absolute; z-index:1; top:max(1.15rem,env(safe-area-inset-top)); left:max(1.15rem,env(safe-area-inset-left));
+  display:grid; justify-items:start; gap:.18rem; max-width:calc(100% - 6.2rem);
+  color:#fff6dd; text-align:left; padding:.4rem .75rem; border-inline-start:3px solid var(--accent);
+  background:#111c29ba; pointer-events:none;
+}
+.chapter span { font-size:clamp(.93rem,2.0vw,1.28rem); font-weight:710; line-height:1.15; }
+.chapter small { color:var(--accent); font-size:.78rem; line-height:1.28; letter-spacing:.045em; }
+@media(max-height:430px){.chapter{top:.55rem;left:.65rem;padding:.24rem .55rem;}.chapter small{display:none;}}

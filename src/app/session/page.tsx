@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { AnimatePresence, motion } from "framer-motion";
-import { Camera, Check, Pause, Play, X, ShieldCheck, SkipForward } from "lucide-react";
+import { Check, Pause, Play, X, ShieldCheck, SkipForward } from "lucide-react";
 import type { ActionId, Arm, Calibration as Cal, MovementId } from "@/types";
 import {
   EXERCISES, SCENARIOS, actionById, exerciseById, scenarioSteps, taskRule, type ScenarioConfig,
@@ -16,6 +16,7 @@ import { setState } from "@/services/storage";
 import { armName, qualityHint } from "@/lib/hints";
 import { APPLE, BELT, CAN, LEAF, cupPattern } from "@/lib/patterns";
 import type { Overlay } from "@/lib/arOverlay";
+import { GardenGlyph } from "@/components/GardenGlyph";
 import { CameraView } from "@/components/CameraView";
 import { ExerciseDemo } from "@/components/ExerciseDemo";
 import { Stitches } from "@/components/Stitches";
@@ -352,10 +353,11 @@ export default function SessionPage() {
 
             {step === "camera" && (
               <section className="linen mx-auto max-w-2xl p-7 sm:p-10">
-                <Camera className="size-12 text-leaf" aria-hidden />
+                <div className="flex items-center gap-3 text-base font-semibold text-leaf-deep"><GardenGlyph name="sprout" />Bloom · Занятие</div>
                 <h2 className="mt-4 text-3xl font-bold">Камера для занятия</h2>
-                <p className="mt-3 text-xl">Камера помогает считать движения. По окончании занятия она выключится.</p>
+                <p className="mt-3 text-xl">Камера помогает считать движения. Камера занятия выключится при выходе. Если включить жесты для сада, камера останется включённой до кнопки «Выключить камеру».</p>
                 <p className="mt-3 text-ink-soft">{privacy}</p>
+                <p className="mt-3 text-ink-soft">Чтобы сохранить выполненные повторы в истории, выйдите через «Завершить». Проба без камеры не меняет историю и сад.</p>
                 <CameraStatusText status={cam.status} />
                 <button
                   className="btn btn-primary mt-7 w-full"

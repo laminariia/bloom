@@ -7,7 +7,6 @@ import { useCamera } from "@/hooks/useCamera";
 import { usePoseDetection, type PoseFrame, type PoseStatus } from "@/hooks/usePoseDetection";
 import { useGestureInput } from "@/hooks/useGestureInput";
 import type { GestureMode } from "@/lib/gestures";
-import type { Landmark } from "@/services/movementAnalyzer";
 import { HandCursor } from "./HandCursor";
 import gardenDialog from "./GardenDialog.module.css";
 
@@ -29,7 +28,7 @@ interface Ctx {
 }
 const HandsFreeContext = createContext<Ctx | null>(null);
 const options = [
-  {id:"pinch", label:"Щипок", icon:Pointer, text:"Соедините большой и указательный пальцы, затем разведите."},
+  {id:"pinch", label:"Щипок", icon:Pointer, text:"Соедините большой и указательный пальцы, затем разведите. Движение не должно быть резким."},
   {id:"palm", label:"Ладонь", icon:HandGrab, text:"Мягко согните пальцы к ладони и раскройте её. Сила сжатия не важна."},
   {id:"dwell", label:"Курсор", icon:MousePointer2, text:"Опустите руки. Поднимите одну и наведите кружок на кнопку на 1,6 секунды. Чтобы нажать снова, опустите руку."},
 ] as const;
@@ -85,12 +84,10 @@ export function HandsFreeProvider({ children }: { children: React.ReactNode }) {
   const screen = open ? "settings" : control?.screen ?? path;
   const gesture = active && menu && mode !== "dwell" ? mode : null;
   const {read, hint, trial, preview} = useGestureInput(gesture, screen, open);
-  const landmarksRef = useRef<Landmark[] | null>(null);
-  const aspectRef = useRef(4 / 3);
+  const frameRef = useRef<PoseFrame | null>(null);
   const page = useRef<((f: PoseFrame) => void) | null>(null);
   const onFrame = useCallback((f: PoseFrame) => {
-    landmarksRef.current = f.landmarks;
-    aspectRef.current = f.aspect;
+    frameRef.current = f;
     page.current?.(f);
   }, []);
   const {status: poseStatus, error: detectionError, retry} = usePoseDetection(cam.video, !active ? "off" : gesture ? "hand" : "pose", gesture ? read : onFrame);
@@ -147,7 +144,7 @@ export function HandsFreeProvider({ children }: { children: React.ReactNode }) {
     cam.status === "unavailable" || cam.status === "error" ? "Камера недоступна. Проверьте подключение или используйте кнопки." :
     cam.status === "requesting" ? "Ждём разрешения камеры…" : "");
   const cursor = <HandCursor enabled={active && poseStatus === "ready" && menu && mode === "dwell"}
-    screen={screen} quiet={!control} landmarksRef={landmarksRef} aspectRef={aspectRef}/>;
+    screen={screen} quiet={!control} frameRef={frameRef}/>;
   return (
     <HandsFreeContext.Provider value={{cam,poseStatus,detectionError,retry,listen,setControl,release,turnOff,settings,mode,mountCursorHost,hint: status || (gesture ? hint : "")}}>
       {children}

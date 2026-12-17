@@ -3,12 +3,15 @@ import os
 import re
 from urllib.parse import urlsplit
 import subprocess
+import sys
 from pathlib import Path
 from playwright.sync_api import sync_playwright, expect
 
 BASE = os.getenv("BLOOM_URL", "http://127.0.0.1:3178/bloom").rstrip("/")
 ORIGIN = "http://" + urlsplit(BASE).netloc
 assert BASE.startswith(("http://127.0.0.1:", "http://localhost:"))
+# Windows may otherwise encode printed Russian page diagnostics as CP949.
+sys.stdout.reconfigure(encoding="utf-8", errors="backslashreplace")
 out = Path(".bloom-cache")
 out.mkdir(exist_ok=True)
 MEDIA = """
@@ -87,6 +90,14 @@ def check_world(page):
     expect(layer).not_to_be_visible()
     expect(inspect).to_be_focused()
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    show_panel(page,"Рынок")
+    market=page.get_by_role("dialog",name="Рынок")
+    expect(market).to_be_visible()
+    inside_world(market)
+    expect(market.locator("[data-market-slot]")).to_have_count(6)
+    expect(market.locator('[data-state="locked"]')).to_have_count(3)
+    page.keyboard.press("Escape")
+    expect(market).not_to_be_visible()
 
 def close_drawer(page):
     """Return to the scene from a game panel; never dismiss another dialog by mistake."""
@@ -210,6 +221,11 @@ def run(browser, phone=False):
             expect(plot(6)).to_have_accessible_name(re.compile("Посадить"))
             page.wait_for_function("""frame => document.querySelector('section[aria-label="Грядки"] > canvas').toDataURL() === frame""", arg=original)
             show_panel(page,"Рынок")
+            fourth=page.locator('[data-market-slot="4"]')
+            expect(fourth).to_have_attribute("data-state","locked")
+            fourth.get_by_role("button",name=re.compile(r"^Открыть ящик 4 за ")).click()
+            expect(fourth).to_have_attribute("data-state","open")
+            expect(page.locator('[data-market-slot="5"]')).to_have_attribute("data-state","locked")
             boost = page.get_by_role("button",name=re.compile(r"^Купить Ускоритель роста за "))
             boost.click()
             expect(button("Ускоритель роста куплен")).to_be_disabled()
@@ -217,6 +233,7 @@ def run(browser, phone=False):
             press("Следующий день")
             show_panel(page,"Рынок")
             expect(boost).to_be_enabled()
+            expect(fourth).to_have_attribute("data-state","open")
             shot("farm-demo")
             assert saved == saved_garden()
             show_panel(page,"Меню")

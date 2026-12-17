@@ -146,7 +146,21 @@ for(const side of [-1,1]) {
   block("16687a",1.25*side,11.6,0,3,2.2,3);
   block("39bab5",2.75*side,12.8,0,2.1,1.5,2.3);
 }
-for (const [layer,count] of [5,4,3,2].entries()) {
+// A second, offset shoot and two hanging faceted dew buds make the silhouette
+// read as a rose even when the bloom is not directly facing the camera.
+for(const [side,length] of [[-1,7],[1,5]]){
+  for(let j=0;j<length;j++){
+    const x=side*(1+j*.98), y=6+j*.86;
+    block("126d8a",x,y,.6,1.55,1.27,1.45,"shoot");
+    if(j%2===0)block("b9f6ff",x-side*.18,y+.53,.72,.92,.45,.87,"shoot");
+  }
+  const x=side*(1+(length-1)*.98), y=6+(length-1)*.86;
+  block("38adb8",x,y+1.3,.6,2,2.5,2.2,"shoot");
+  block("6b7be1",x,y+2.8,.6,3,2,2.7,"shoot");
+  block("a5c5ff",x,y+4.1,.6,2.2,1.55,1.9,"shoot");
+  block("ddfaff",x-.45,y+4.9,1,.95,1.4,.8,"shoot");
+}
+for (const [layer,count] of [6,5,4,2].entries()) {
   for(let j=0;j<count;j++) {
     const phase = 2*Math.PI*j/count + layer*.91 + .32;
     const rows = [];
@@ -155,10 +169,10 @@ for (const [layer,count] of [5,4,3,2].entries()) {
       for(let col=0;col<9;col++) {
         const t = row/4, u = col/4-1, peak = 1-u*u;
         const angle = phase + u*[.9,1.12,1.39,1.98][layer]*(.72+.28*t) + t*.48;
-        const flare = [8.3,6,3.95,1.85][layer];
+        const flare = [9.0,6.5,4.1,1.83][layer];
         const radius = .75 + (flare-.75)*[0,.49,.74,.79,1][row]
           * (1 + .17*u + .09*peak) - layer*.24*t*t;
-        const v = t*([7.5,9.9,11.4,12.1][layer]-2.35*u*u+.7*u)
+        const v = t*([8.5,10.0,11.8,12.5][layer]-2.8*Math.abs(u)+.62*u)
           + (row===4 ? -.55*peak : 0);
         const x = Math.cos(angle)*radius-.09*v;
         const z = Math.sin(angle)*radius;
@@ -167,13 +181,13 @@ for (const [layer,count] of [5,4,3,2].entries()) {
       }
       rows.push("[" + points.join(",") + "]");
     }
-    const color = ["50c4fc","2889e0","4ca6f7","2871d5"][layer];
+    const color = [["827edb","699de5"],["26b2ce","65d6e9"],["66bfe8","6fa6ee"],["9f9bfa","9ee8f5"]][layer][j%2];
     const rgb = color.match(/../g).map(v=>(parseInt(v,16)/255).toFixed(4));
     lines.push(`petal_${color}_${lines.length} = sheet([${rows}],t=0.10) | color(${rgb}) | group("petals")`);
   }
 }
 exportModel("frost");
-assert.equal(petals.length,14);
+assert.equal(petals.length,17);
 
 stalk(17);
 for (let i=0;i<16;i++) {
@@ -215,6 +229,22 @@ for (const side of [-1,1]) {
     const x = side*(1.35+1.7*Math.sin(j*.55)), z = side*Math.cos(j*.55)*1.4;
     block("281547",x,j+1,z,2,2,1.8);
     block(j%2?"a05bea":"7430da",x-side*.6,j+1,z+1,.9,1.25,.6);
+  }
+}
+// Slender crescent stems form a broken geode beneath the event horizon.
+// Stepped stone, ore veins and star-gold caps survive at HUD icon scale.
+for(const [side,lift] of [[-1,1],[1,0]]) {
+  for(let j=0;j<11;j++){
+    const u=j/10,x=side*(3.6+6.2*Math.sin(u*Math.PI*.62)),y=2.1+u*(12.2+lift*3),z=.7+side*.65-u*1.2;
+    const w=2.9-1.48*u;
+    block(j%3===0?"523981":"30234f",x,y,z,w,1.9,2.1,"spire");
+    block(j%3===0?"a98bde":"7e5cc0",x-side*w*.22,y+.61,z+.74,w*.65,.69,.84,"spire");
+    if(j===10)block("ffcd77",x,y+1.35,z,1.16,1.15,1.1,"spire");
+  }
+  for(let i=0;i<3;i++){
+    const x=side*(2+i*1.55),y=2+(2-i)*.61,z=3.15-i*.32;
+    block("7652bd",x,y,z,1.5,1.9,1.8,"spire");
+    block("b683e9",x,y+1.0,z,.92,.93,1.05,"spire");
   }
 }
 for (let j=-9;j<=9;j++) {
