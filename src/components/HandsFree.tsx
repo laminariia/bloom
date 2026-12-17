@@ -1,5 +1,5 @@
 "use client";
-import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type MouseEvent } from "react";
 import { createPortal } from "react-dom";
 import { usePathname } from "next/navigation";
 import { CameraOff, Hand, MousePointer2, Pointer, HandGrab, ArrowLeft } from "lucide-react";
@@ -23,7 +23,7 @@ interface Ctx {
   setControl: (c: HandsControl | null) => void;
   release: () => void;
   turnOff: () => void;
-  settings: (trigger: HTMLButtonElement) => void;
+  settings: (event?: MouseEvent<HTMLButtonElement>) => void;
   mode: Mode | null;
   hint: string;
 }
@@ -120,8 +120,11 @@ export function HandsFreeProvider({ children }: { children: React.ReactNode }) {
       unpin();
     };
   }, [open]);
-  const settings = (button: HTMLButtonElement) => {
-    settingsOpener.current = { button, scope: button.closest("[data-garden-frame], header, main") };
+  const settings = (event?: MouseEvent<HTMLButtonElement>) => {
+    const button = event?.currentTarget ?? document.activeElement;
+    settingsOpener.current = button instanceof HTMLButtonElement
+      ? { button, scope: button.closest("[data-garden-frame], header, main") }
+      : null;
     if (mode) setChoice(mode);
     setOpen(true);
   };
@@ -215,12 +218,12 @@ export function CameraTools({session = false, mirror = true}: {session?:boolean;
   const {setVideo} = cam;
   const active = cam.status === "active";
   if (!active && cam.status !== "requesting") return session ? null :
-    <button className="btn btn-quiet min-h-14 gap-2 px-3 text-lg" data-camera-settings="" onClick={event => settings(event.currentTarget)}>
+    <button className="btn btn-quiet min-h-14 gap-2 px-3 text-lg" data-camera-settings="" onClick={settings}>
       <Hand aria-hidden className="size-6 max-[410px]:hidden"/>Жесты
     </button>;
   return <div className="flex flex-wrap items-center justify-center gap-2 max-sm:mx-auto max-sm:gap-1">
     {active && mirror && <video ref={setVideo} autoPlay playsInline muted className="size-14 -scale-x-100 rounded-full bg-ink object-cover"/>}
-    {(!session || mirror) && <button className="btn btn-quiet min-h-14 px-3 text-lg" data-camera-settings="" onClick={event => settings(event.currentTarget)}>{mode ? "Жесты" : "Настроить жесты"}</button>}
+    {(!session || mirror) && <button className="btn btn-quiet min-h-14 px-3 text-lg" data-camera-settings="" onClick={settings}>{mode ? "Жесты" : "Настроить жесты"}</button>}
     {mode && (mode !== "dwell" || hint) && mirror && <span className="order-last w-full text-center text-base font-semibold sm:w-64 sm:text-left">{hint || "1 — дальше · 2 — нажать"}</span>}
     <button className="btn btn-stop min-h-14 gap-2 px-3 text-lg" aria-label={active ? "Выключить камеру" : "Отменить запрос"} onClick={turnOff}>
       <CameraOff aria-hidden className="size-5"/>{active ? <><span className="sm:hidden">Выключить</span><span className="max-sm:hidden">Выключить камеру</span></> : "Отменить запрос"}
