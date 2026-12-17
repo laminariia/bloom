@@ -1,8 +1,7 @@
 .scene {
   position: relative;
   isolation: isolate;
-  overflow: hidden;
-  border-radius: 1.4rem;
+  overflow: visible;
   background: #a8d65d;
   container-type: inline-size;
 }
@@ -84,3 +83,16 @@
   .lock, .add { width: 2.15rem; }
   .caption, .cost { font-size: clamp(.8rem,3.7cqw,1rem); }
 }
+
+/* Continue the horizon outside the board instead of stretching/cropping the
+   canvas. The grid, soil and plants keep their original projection together. */
+.scene::before,.scene::after {
+  content:""; position:absolute; z-index:-1; top:0; bottom:0; width:100vw;
+  background-size:auto 100%; background-repeat:repeat-x;
+  image-rendering:pixelated; pointer-events:none;
+}
+.scene::before { right:100%; background-position:right center; background-image:var(--left-horizon); }
+.scene::after { left:100%; background-position:left center; background-image:var(--right-horizon); }
+.plot { border-radius:4px; }
+.caption,.cost { border-radius:3px; border:1px solid #6a714c; box-shadow:0 2px #586741; }
+.add,.lock {border-radius:5px; border:1px solid #72804e;}

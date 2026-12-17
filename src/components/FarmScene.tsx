@@ -57,8 +57,40 @@ function clock(ms: number) {
   return Math.floor(seconds/60) + ":" + String(seconds%60).padStart(2,"0");
 }
 
+/** Mirror only the scenery at either shore of the playfield. A wide screen
+ * gains a continuous horizon rather than stretching beds or their hit areas. */
+function extendHorizon(source: HTMLCanvasElement, cols: number) {
+  const scene=source.parentElement;
+  if (!scene) return;
+  const unit=source.width / (cols*80+20);
+  const step=Math.round(48*unit);
+  for (const side of ["left","right"] as const) {
+    const tile=document.createElement("canvas");
+    tile.width=step*2; tile.height=source.height;
+    const ctx=tile.getContext("2d");
+    if (!ctx) continue;
+    const sky=Math.round(45*unit);
+    // Above the fence, keep the original cloud, hills and tree pixels. In
+    // the meadow sample grass only, never repeat an interactive garden bed.
+    for (const [top,height,depth] of [[0,sky,step],[sky,source.height-sky,Math.round(13*unit)]]) {
+      const sx=side==="left" ? 0 : source.width-depth;
+      ctx.imageSmoothingEnabled=false;
+      const draw=(at: number, flipped: boolean) => {
+        ctx.save();
+        ctx.translate(at+(flipped ? step : 0),0);
+        ctx.scale(flipped ? -1 : 1,1);
+        ctx.drawImage(source,sx,top,depth,height,0,top,step,height);
+        ctx.restore();
+      };
+      draw(0,side==="right");
+      draw(step,side==="left");
+    }
+    scene.style.setProperty("--"+side+"-horizon", "url("+tile.toDataURL()+")");
+  }
+}
+
 export function FarmScene({farm, now, selected, onSelect}: {
-  farm: FarmState; now: number; selected: number | null; onSelect: (id: number) => void;
+  farm: FarmState; now: number; selected: number | null; onSelect: (id: number, target: HTMLButtonElement) => void;
 }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const cols = useMedia("(min-width: 640px)") ? 4 : 2;
@@ -69,9 +101,10 @@ export function FarmScene({farm, now, selected, onSelect}: {
     const ctx = ref.current?.getContext("2d");
     if (!ctx) return;
     const source = landscape(ctx, cols, farm.unlocked, ice, wells);
+    extendHorizon(ctx.canvas, cols);
     return gravity(ctx,source,cols,wells);
   }, [cols,farm.unlocked,ice,wells]);
-  return <section className={styles.scene} aria-label="Грядки" style={{aspectRatio: width + "/" + height}}>
+  return <section className={styles.scene} data-columns={cols} aria-label="Грядки" style={{aspectRatio: width + "/" + height, width: "min(100cqw, " + (width/height*100) + "cqh)"}}>
     <canvas ref={ref} className={styles.meadow} width={width*3} height={height*3} aria-hidden="true" />
     <div className={styles.plots} style={{inset: `${32/height*100}% ${10/width*100}% ${10/height*100}%`,gridTemplateColumns:"repeat("+cols+",1fr)"}}>
       {farm.plots.map((plant, id) => {
@@ -83,7 +116,7 @@ export function FarmScene({farm, now, selected, onSelect}: {
         const label = locked ? "Закрыта, " + price + " монет" : plant
           ? name + (ready ? ", можно собрать" : ", до сбора " + clock(plant.readyAt-now)) : "Посадить";
         return <button key={id} className={styles.plot} data-gesture="" aria-pressed={id === selected}
-          aria-label={`Грядка ${id+1}. ${label}`} onClick={() => onSelect(id)}>
+          aria-label={`Грядка ${id+1}. ${label}`} onClick={e => onSelect(id,e.currentTarget)}>
           {plant && stage !== null ? <PlantPreview kind={plant.kind} stage={stage} plot={id} /> :
             <span className={locked ? styles.lock : styles.add}>
               {locked ? <LockKeyhole aria-hidden strokeWidth={2.6} /> : <Plus aria-hidden strokeWidth={3} />}

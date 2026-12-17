@@ -1,12 +1,13 @@
 "use client";
-import { Suspense, useEffect, useRef, useState, type ReactNode } from "react";
+import { Suspense, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { CalendarDays, Coins, Droplet, Flower2, LockKeyhole, Play, Shovel, Sparkles, Store, Timer } from "lucide-react";
-import { Navigation } from "@/components/Navigation";
+import { ArrowLeft, CalendarDays, ChartColumn, Coins, FlaskConical, LockKeyhole, Menu, Play, Shovel, Sparkles, Timer, X } from "lucide-react";
+import { CameraTools, useHandsFree } from "@/components/HandsFree";
+import { GardenGlyph } from "@/components/GardenGlyph";
 import { FarmScene, PlantPreview } from "@/components/FarmScene";
 import { SeedReveal } from "@/components/SeedReveal";
-import { useGarden, useHydrated } from "@/hooks/useGarden";
+import { useGarden, useHydrated, useStorageError } from "@/hooks/useGarden";
 import {
   FARM_CROPS, FARM_CROP_IDS, FARM_LUCK_PRICES, FARM_PACK_COST, FARM_PLOT_PRICES, accelerateFarmPlot,
   buyFarmLuck, buyFarmOffer, buyFarmPlot, coins, createFarm, farmChances, farmDay, farmMarket, farmStage,
@@ -16,9 +17,11 @@ import { getState, setState } from "@/services/storage";
 import styles from "./farm.module.css";
 
 type Change = (farm: FarmState) => FarmState | null;
-type Tab = "seeds" | "market" | "luck";
+type Tool = "seeds" | "market" | "luck";
+type Window = Tool | "plot" | "menu" | "demo";
+const tools: {key:Tool; label:string}[] = [{key:"seeds",label:"Семена"},{key:"market",label:"Рынок"},{key:"luck",label:"Удача"}];
 const numbers = new Intl.NumberFormat("ru-RU");
-const actions = "btn btn-quiet";
+const actions = styles.action;
 
 function duration(ms: number) {
   const seconds = Math.max(1, Math.ceil(ms / 1000));
@@ -29,7 +32,7 @@ function duration(ms: number) {
 }
 
 function Panel({ title, children }: { title: string; children: ReactNode }) {
-  return <section className={styles.panel}><h2>{title}</h2>{children}</section>;
+  return <section className={styles.panel}><h2 id="farm-panel-title">{title}</h2>{children}</section>;
 }
 
 function PlotActions({ farm, now, selected, apply, demo }: {
@@ -105,20 +108,46 @@ function PlotActions({ farm, now, selected, apply, demo }: {
   </Panel>;
 }
 
+/* Native top layer prevents mouse, keyboard and assistive input reaching the field. */
+function GardenWindow({ name, children, message, close }: {
+  name: Window; children: ReactNode; message: string; close: () => void;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const { mountCursorHost } = useHandsFree();
+  useLayoutEffect(() => {
+    const dialog = ref.current!;
+    dialog.showModal();
+    dialog.querySelector<HTMLButtonElement>("[data-dialog-close]")?.focus({preventScroll:true});
+    const release = mountCursorHost(dialog);
+    return () => { release(); dialog.close(); };
+  }, [mountCursorHost]);
+  const kind = tools.some(t => t.key===name) ? name as Tool : "sprout";
+  return <dialog ref={ref} id="garden-window" aria-modal="true" aria-labelledby="farm-panel-title"
+    className={styles.window} onCancel={e => { e.preventDefault(); close(); }}>
+    <div className={styles.windowCap}><span><GardenGlyph name={kind}/> {name==="plot" ? "Осмотр грядки" : name==="demo" ? "Демонстрация" : name==="menu" ? "Навигация" : "Садовый ящик"}</span>
+      <button type="button" data-dialog-close="" className={styles.close} onClick={close} aria-label="Закрыть"><X aria-hidden size={22}/></button>
+    </div>
+    <div className={styles.windowBody}>{children}</div>
+    <p className={styles.feedback} role="status">{message}</p>
+  </dialog>;
+}
+
 function FarmPage({ demo }: { demo: boolean }) {
   const garden = useGarden();
   const hydrated = useHydrated();
+  const storageError = useStorageError();
   const [clock, setClock] = useState(() => Date.now());
   const [offset, setOffset] = useState(0);
   const [sandbox, setSandbox] = useState(() => createFarm(Date.now(), true));
   const [selected, setSelected] = useState<number | null>(null);
-  const [tab, setTab] = useState<Tab>("seeds");
+  const [tab, setTab] = useState<Window | null>(null);
+  const [atlas,setAtlas] = useState(false);
   const [showOdds, setShowOdds] = useState(false);
   const [message, setMessage] = useState("");
   const [revealed, setRevealed] = useState<FarmCropId | null>(null);
   const [sound, setSound] = useState(false);
   const [demoSeed, setDemoSeed] = useState<FarmCropId>("orbit");
-  const plotActions = useRef<HTMLDivElement>(null);
+  const opener = useRef<HTMLElement | null>(null);
   const farm = demo ? sandbox : garden.farm;
   const now = clock + offset;
 
@@ -127,13 +156,20 @@ function FarmPage({ demo }: { demo: boolean }) {
     return () => window.clearInterval(timer);
   }, []);
 
-  useEffect(() => {
-    const panel = plotActions.current;
-    if (selected === null || !panel) return;
-    if (panel.getBoundingClientRect().bottom > window.innerHeight - 24) {
-      panel.scrollIntoView({ block: "nearest" });
-    }
-  }, [selected]);
+  function open(name: Window, control?: HTMLElement) {
+    opener.current = control ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
+    setTab(name);
+    setMessage("");
+    setAtlas(false);
+    setShowOdds(false);
+  }
+
+  function close() {
+    setTab(null);
+    setSelected(null);
+    setMessage("");
+    requestAnimationFrame(() => opener.current?.focus({preventScroll:true}));
+  }
 
   function apply(change: Change, message?: string) {
     const current = demo ? sandbox : getState().farm;
@@ -166,55 +202,56 @@ function FarmPage({ demo }: { demo: boolean }) {
   const chances = farmChances(farm.luck);
   const available = FARM_CROP_IDS.filter(id => farm.seeds[id] > 0);
 
+  const ready = farm.plots.filter(p => p && farmStage(p,now)===2).length;
   return (
-    <>
-      <Navigation hideSummary />
-      <main className={styles.main}>
-        {demo && <div className={styles.demoBanner}>
-          <div><strong>Демонстрация</strong><p>Изменения останутся только в демо.</p></div>
-          <a href="#demo-tools" className={styles.demoLink}>Панель защиты ↓</a>
-          <Link className={actions} href="/">Выйти из демо</Link>
-        </div>}
-        <div className={styles.heading}>
-          <div>
-            <h1>Мой сад</h1>
-            <p>{demo ? "Выберите грядку, чтобы посмотреть растение." : farm.reward.day === day
-              ? "Награда за сегодня получена. Завтра можно получить ещё 10 капель."
-              : "За первое выполненное задание дня вы получите 10 капель на пакет семян."}</p>
+    <main className={styles.main}>
+      <section data-garden-frame="" aria-label="Игровое окно сада" className={styles.frame}>
+        <header className={styles.header}>
+          <div className={styles.sign}>
+            <span className={styles.crest}><GardenGlyph name="sprout"/></span>
+            <div><span className={styles.brand}>BLOOM</span><h1>Мой сад</h1></div>
           </div>
-          {!demo && <Link data-first="" href="/session" className="btn btn-primary">
-            <Play size={22} fill="currentColor" aria-hidden /> Начать занятие
-          </Link>}
+          <div className={styles.ledger} aria-label="Баланс сада">
+            <span title="Капли"><GardenGlyph name="drops"/><strong>{numbers.format(farm.drops)}</strong><span className={styles.unit}>капель</span></span>
+            <span title="Монеты"><GardenGlyph name="coins"/><strong>{numbers.format(farm.coins)}</strong><span className={styles.unit}>монет</span></span>
+            <span title="Открыто грядок"><Shovel size={19} aria-hidden/><strong>{farm.unlocked}/{FARM_PLOT_PRICES.length}</strong><span className={styles.unit}>грядок</span></span>
+          </div>
+          {demo && <span className={styles.demoTag}>Демо</span>}
+          <div className={styles.system}><div className={styles.camera}><CameraTools /></div>
+            <button className={styles.menuKey} aria-haspopup="dialog" onClick={e=>open("menu",e.currentTarget)} aria-label="Меню"><Menu aria-hidden/><span>Меню</span></button>
+          </div>
+        </header>
+        <div className={styles.field}>
+          {hydrated ? <FarmScene farm={farm} now={now} selected={selected} onSelect={(id,target) => {setSelected(id);open("plot",target);}}/> :
+          <div className={styles.loading} role="status">Загружаем грядки…</div>}
         </div>
-        {hydrated ? (
-          <>
-            <div className={styles.figures} aria-label="Баланс сада">
-              <span><Droplet className={styles.drop} size={21} aria-hidden /> <strong>{numbers.format(farm.drops)}</strong> капель</span>
-              <span><Coins className={styles.coin} size={21} aria-hidden /> <strong>{coins(farm.coins)}</strong></span>
-              <span><Shovel size={20} aria-hidden /> <strong>{farm.unlocked}/{FARM_PLOT_PRICES.length}</strong> грядок</span>
+        <footer className={styles.deck}>
+          <div className={styles.readout}><span className={styles.light} aria-hidden="true"/>
+            {demo ? <><strong>Демо</strong><span>Изменения не сохраняются</span></> :
+              <><strong>{ready ? "Пора собирать" : "Грядки"}</strong><span>{ready ? "Урожай готов: " + ready : "Выберите грядку для осмотра"}</span></>}
+          </div>
+          <nav className={styles.tools} aria-label="Действия в саду">
+            {tools.map(tool=><button type="button" className={styles.hotkey} key={tool.key}
+              aria-haspopup="dialog" onClick={e=>open(tool.key,e.currentTarget)}><GardenGlyph name={tool.key}/>{tool.label}</button>)}
+          </nav>
+          {demo ? <button className={styles.play} aria-haspopup="dialog" onClick={e=>open("demo",e.currentTarget)}><FlaskConical aria-hidden/>Панель защиты</button> :
+            <Link data-first="" className={styles.play} href="/session"><Play size={21} fill="currentColor" aria-hidden/>Начать занятие</Link>}
+        </footer>
+        {storageError && <p className={styles.warning} role="status">{storageError}</p>}
+        {tab && <GardenWindow key={tab} name={tab} close={close} message={message}>
+          {tab==="menu" && <Panel title="Меню сада">
+            <p>{demo ? "В демонстрации можно попробовать все инструменты. Настоящий сад не изменится." : farm.reward.day === day
+              ? "Награда за сегодня получена. Завтра можно получить ещё 10 капель."
+              : "Первое выполненное задание дня даёт 10 капель на пакет семян."}</p>
+            <div className={styles.menuList}>
+              <Link href="/progress" className={actions}><ChartColumn size={20} aria-hidden/>Прогресс</Link>
+              <Link href={demo ? "/" : "/?demo=1"} className={actions}>{demo ? <ArrowLeft size={20} aria-hidden/> : <FlaskConical size={20} aria-hidden/>}{demo?"Выйти из демо":"Режим защиты"}</Link>
             </div>
-            <FarmScene farm={farm} now={now} selected={selected}
-              onSelect={id => { setSelected(id); setMessage(""); }} />
-            <p className={styles.notice} role="status">{message}</p>
-            <div className={styles.controls}>
-              <div className={styles.switches} aria-label="Действия в саду">
-                <button className={actions} aria-controls="farm-tools" aria-pressed={tab === "seeds"} onClick={() => setTab("seeds")}>
-                  <Flower2 size={21} aria-hidden /> Семена
-                </button>
-                <button className={actions} aria-controls="farm-tools" aria-pressed={tab === "market"} onClick={() => setTab("market")}>
-                  <Store size={21} aria-hidden /> Рынок
-                </button>
-                <button className={actions} aria-controls="farm-tools" aria-pressed={tab === "luck"} onClick={() => setTab("luck")}>
-                  <Sparkles size={21} aria-hidden /> Удача
-                </button>
-              </div>
-              {selected !== null && <div ref={plotActions} className={styles.plotActions}>
-                <PlotActions farm={farm} now={now} selected={selected} apply={apply} demo={demo} />
-              </div>}
-              <div id="farm-tools">
+          </Panel>}
+          {tab==="plot" && <PlotActions farm={farm} now={now} selected={selected} apply={apply} demo={demo}/>}
                 {tab === "seeds" && <Panel title="Семена">
                   <div className={styles.group}>
-                    <button className="btn btn-primary" disabled={farm.drops < FARM_PACK_COST} onClick={openSeed}>
+                    <button className={styles.primary} disabled={farm.drops < FARM_PACK_COST} onClick={openSeed}>
                       Открыть пакет · {FARM_PACK_COST} капель
                     </button>
                     <button className={actions} aria-expanded={showOdds} aria-controls="seed-odds"
@@ -228,6 +265,10 @@ function FarmPage({ demo }: { demo: boolean }) {
                   <ul className={styles.odds} id="seed-odds" hidden={!showOdds}>
                     {FARM_CROP_IDS.map(id => <li key={id}><span>{FARM_CROPS[id].name}</span><strong>{numbers.format(chances[id])}%</strong></li>)}
                   </ul>
+                  <button type="button" className={styles.atlasKey} aria-expanded={atlas} aria-controls="farm-atlas" onClick={()=>setAtlas(!atlas)}><GardenGlyph name="book"/>Атлас растений <span aria-hidden>{atlas?"−":"+"}</span></button>
+                  {atlas && <ul id="farm-atlas" className={styles.atlas}>{FARM_CROP_IDS.map(id=>
+                    <li key={id}><span className={styles.item}><PlantPreview kind={id} icon/></span><div><strong>{FARM_CROPS[id].name}</strong><small>{FARM_CROPS[id].rarity} · {duration(FARM_CROPS[id].growMs)} · {coins(FARM_CROPS[id].value)}</small></div></li>
+                  )}</ul>}
                 </Panel>}
                 {tab === "market" && <Panel title="Рынок">
                   <p><CalendarDays size={18} aria-hidden /> Обновляется каждый день</p>
@@ -256,9 +297,7 @@ function FarmPage({ demo }: { demo: boolean }) {
                       <Sparkles size={20} aria-hidden /> Улучшить за {luckPrice} монет
                     </button>}
                 </Panel>}
-              </div>
-            </div>
-            {demo && <div id="demo-tools" className={styles.demoTools}><Panel title="Панель защиты">
+          {tab==="demo" && demo && <Panel title="Панель защиты">
               <div className={styles.group}>
                 <button className={actions} onClick={() => apply(f => ({ ...f, coins: f.coins + 1000 }))}>+1 000 монет</button>
                 <button className={actions} onClick={() => apply(f => ({ ...f, drops: f.drops + 30 }))}>+30 капель</button>
@@ -284,13 +323,11 @@ function FarmPage({ demo }: { demo: boolean }) {
                   {sound ? "Выключить звук" : "Включить звук"}
                 </button>
               </div>
-            </Panel></div>}
-            {revealed && <SeedReveal kind={revealed} chance={chances[revealed]} sound={sound} setSound={setSound} onClose={() => setRevealed(null)} />}
-          </>
-        ) : <div className={styles.loading} aria-label="Загрузка сада" />}
-        {!demo && <Link className={styles.demoLink} href="/?demo=1">Режим защиты</Link>}
-      </main>
-    </>
+            </Panel>}
+        </GardenWindow>}
+        {revealed && <SeedReveal kind={revealed} chance={chances[revealed]} sound={sound} setSound={setSound} onClose={() => setRevealed(null)} />}
+      </section>
+    </main>
   );
 }
 
@@ -300,5 +337,5 @@ function GardenRoute() {
 }
 
 export default function GardenPage() {
-  return <Suspense fallback={<Navigation hideSummary />}><GardenRoute /></Suspense>;
+  return <Suspense fallback={<main className={styles.main}><div className={styles.loading} role="status">Загружаем сад…</div></main>}><GardenRoute /></Suspense>;
 }
