@@ -115,6 +115,11 @@ def check_home(browser, base, variants, pics):
                 print("HOME",variant,size,"history" if history else "empty",heading.inner_text(),
                     "CTA",round(box["width"]),round(box["height"]),round(box["y"]),flush=True)
                 if variant=="today":
+                    expect(heading).to_contain_text("Тренировка руки")
+                    cup=main.locator('img[src$="/cup-sprout.webp"]')
+                    expect(cup).to_be_visible()
+                    expect(cup).to_have_js_property("complete",True)
+                    assert cup.evaluate("el=>el.naturalWidth>0"), "Home illustration failed to load"
                     expect(main.locator("[data-practiced='true']")).to_have_count(2 if history else 0)
                     if history: expect(main.locator("[data-practiced='true'][data-today='true']")).to_have_count(1)
                     else: expect(main.get_by_text(re.compile("После первого занятия"))).to_be_visible()
