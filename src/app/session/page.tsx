@@ -274,7 +274,15 @@ export default function SessionPage() {
         hint={test || poseStatus !== "ready" ? null : qualityHint(q ?? undefined, arm)}
         className="aspect-[4/3] w-full"
       />
-      {test && <TestControls amount={testAmount} onChange={setTestAmount} />}
+      {test && (
+        <TestControls
+          amount={testAmount}
+          onChange={setTestAmount}
+          phase={ex.paused ? "paused" : ex.frame?.phase ?? "rest"}
+          reps={reps}
+          total={rule.reps}
+        />
+      )}
     </div>
   );
 
@@ -386,7 +394,7 @@ export default function SessionPage() {
                       <ExerciseDemo movement={movement} arm={arm} className="h-20 w-auto shrink-0 lg:h-28" />
                       <div>
                         <h2 className="text-2xl font-bold lg:text-3xl">{action.title}</h2>
-                        <p className="mt-1 text-xl leading-snug">{action.story}</p>
+                        <p className="mt-1 text-xl leading-snug">{test ? "В пробе двигайте ползунок. Повторять движение рукой не нужно." : action.story}</p>
                       </div>
                     </div>
                     <div className="mt-5">
@@ -457,7 +465,9 @@ export default function SessionPage() {
                 {!doneSteps.length && <button className="min-h-14 font-semibold text-leaf-deep underline" onClick={() => setStep("arm")}>Назад к выбору руки</button>}
                 <h2 className="text-3xl font-bold sm:text-4xl">Какую разминку сделаем?</h2>
                 <p className="mt-2 text-xl text-ink-soft">
-                  Работает {armName(arm)} рука. Представьте предметы, держите руку пустой. Любое задание можно пропустить.
+                  {test
+                    ? "Без камеры вы управляете движением на экране с помощью ползунка."
+                    : `Работает ${armName(arm)} рука. Представьте предметы, держите руку пустой. Любое задание можно пропустить.`}
                 </p>
                 {!APPROVED && <p className="mt-4 rounded-2xl bg-sun-soft px-5 py-3">Это прототип. Движения, повторы и время удержания нужно согласовать с вашим специалистом.</p>}
                 <div className="mt-6 grid gap-4 lg:grid-cols-3">
@@ -577,23 +587,43 @@ function ArmFigure({ arm }: { arm: Arm }) {
   );
 }
 
-function TestControls({ amount, onChange }: { amount: number; onChange: (n: number) => void }) {
+const trialHint: Record<Frame["phase"], string> = {
+  rest: "Ведите ползунок вправо до цели.",
+  raising: "Ведите ползунок вправо до цели.",
+  holding: "Задержите ползунок на месте.",
+  returning: "Верните ползунок влево, в начало.",
+  over: "Сдвиньте ползунок чуть левее.",
+  lost: "Верните ползунок в начало.",
+  paused: "Чтобы продолжить, снимите паузу.",
+};
+
+function TestControls({ amount, onChange, phase, reps, total }: {
+  amount: number;
+  onChange: (n: number) => void;
+  phase: Frame["phase"];
+  reps: number;
+  total: number;
+}) {
   const pct = Math.round(amount * 100);
   return (
-    <div className="linen p-5">
-      <label htmlFor="test-amount" className="block text-lg font-semibold">
-        Тест: положение руки <span className="tabular">{pct}%</span> диапазона
-      </label>
+    <div className="linen p-5 max-sm:py-4">
+      <div className="flex items-center justify-between gap-2 font-semibold tabular">
+        <span aria-live="polite">Повторы {reps} из {total}</span>
+        <span aria-hidden className="text-ink-soft">{pct}%</span>
+      </div>
+      <label htmlFor="test-amount" className="sr-only">Положение руки на экране</label>
       <input
         id="test-amount"
         type="range"
+        aria-describedby="trial-hint"
         min={0}
         max={120}
         value={pct}
+        disabled={phase === "paused"}
         onChange={(e) => onChange(Number(e.target.value) / 100)}
-        className="mt-3 h-10 w-full accent-[var(--color-leaf)]"
+        className="block h-12 w-full accent-[var(--color-leaf)]"
       />
-      <p className="mt-1 text-base text-ink-soft">0% — рука в покое, 100% — условный максимум для пробы.</p>
+      <p id="trial-hint" role="status" className="text-lg font-semibold leading-snug text-leaf-deep">{trialHint[phase]}</p>
     </div>
   );
 }

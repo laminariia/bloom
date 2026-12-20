@@ -145,6 +145,22 @@ def check_home(browser, base, variants, pics):
                 direct.tap() if size[0]<700 else direct.click()
                 page.wait_for_url(re.compile(r"/session/?\?test=1"))
                 expect(find_button(page,r"правая рука|левая рука")).to_be_visible()
+                if variant=="today" and size[0]==320:
+                    find_button(page,"Левая рука").click()
+                    find_button(page,"Короткая разминка").click()
+                    slider=page.get_by_role("slider",name="Положение руки на экране")
+                    hint=page.locator("#trial-hint")
+                    expect(hint).to_contain_text("вправо")
+                    # The count and return cue must fit above the fold on a small phone.
+                    expect(page.get_by_text("Повторы 0 из 4",exact=True)).to_be_in_viewport(ratio=1)
+                    for _ in range(8):
+                        slider.press("PageUp")
+                        page.wait_for_timeout(65)
+                    expect(page.get_by_text("Повторы 1 из 4",exact=True)).to_be_in_viewport(ratio=1)
+                    expect(hint).to_contain_text("влево")
+                    expect(hint).to_be_in_viewport(ratio=1)
+                    slider.press("Home")
+                    expect(hint).to_contain_text("вправо")
                 assert page.evaluate("QA.attempts")==0
                 assert before==exact_state(page)
                 assert not errors,errors
