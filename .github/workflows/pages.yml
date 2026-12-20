@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       rehab_home:
-        description: Publish Bloom rehab home and voxel garden (6ed5016)
+        description: Publish Bloom rehab home and voxel garden (78d8107)
         type: boolean
         default: false
 
@@ -25,7 +25,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.rehab_home && '6ed501601bf973ddc172098914ae3ffd62659940' || github.sha }}
+          ref: ${{ inputs.rehab_home && '78d8107c4b0f7bba5e06a8ad8eeb2c222b81a678' || github.sha }}
       - uses: actions/setup-node@v4
         with:
           node-version: 22
